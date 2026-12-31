@@ -3,15 +3,19 @@
 //  - 줄은 '목록 안 위치'로 합치므로 위아래로 여러 번 스크롤해도 중복되지 않음 (recognize.js stitch)
 //  - 공유 중에는 목록이 계속 갱신되므로 읽기 전용, 공유를 끝내면 수정 가능
 //  - 브라우저 탭이 가려져(게임 창을 보는 중) 타이머가 느려지는 것을 피하려고 캡처 주기는 Worker 타이머로 줌
-import { stitch } from './recognize.js';
-import { GEM_TYPES, newId } from './model.js';
+import { stitch, GEO } from './recognize.js';
+import { GEM_TYPES, newId, mergeScan } from './model.js';
 const EFF = { 공격력: '공격력', 추가피해: '추피', 보스피해: '보피', 아군피해강화: '아피강', 아군공격강화: '아공강', 낙인력: '낙인력' };
 import { createEditor } from './editor.js';
 
 const CAPTURE_MS = 100;
 const rowKey = (g) => `${g.type}|${g.will}|${g.points}|${g.e1}${g.l1}|${g.e2}${g.l2}|${g.equipped ? 1 : 0}`;
 
-export function createCapture(els, { onApply }) {
+/**
+ * getChar() → { api: 장착 젬(편집기 형식), unlocked: 사용자가 잠금을 푼 젬 열쇠 Set } 또는 null (아직 안 불러옴)
+ * onLock(gem): 다른 프리셋 젬의 잠금을 바꿈, onReload(): 캐릭터 다시 불러오기, onApply(gems, 읽은 계열들)
+ */
+export function createCapture(els, { onApply, getChar, onLock, onReload }) {
   let worker = null, busy = false, seq = 0;
   const pending = new Map();
   let frames = [], rejected = 0, lowRes = false;
@@ -23,6 +27,7 @@ export function createCapture(els, { onApply }) {
   let tab = '질서';
   let edited = false;    // 인식 뒤 사용자가 표에서 고쳤는지
   let sum = null;
+  let merged = {};       // 계열별 mergeScan 결과 (캐릭터를 불러온 경우)
   let pendingKey = null; // 직전 캡처의 인식 내용 (같아야 받아들임)
 
   // ---- 인식 Worker ----
@@ -74,13 +79,14 @@ export function createCapture(els, { onApply }) {
     const pool = GEM_TYPES[type].pool;
     const e1 = pool.includes(g.e1) ? g.e1 : pool[0];
     const e2 = pool.includes(g.e2) && g.e2 !== e1 ? g.e2 : pool.find((x) => x !== e1);
-    return { id: newId(), type, will: g.will, points: g.points, e1, l1: g.l1, e2, l2: g.l2, locked: false, check: check.length ? check.join(', ') : null };
+    return { id: newId(), type, will: g.will, points: g.points, e1, l1: g.l1, e2, l2: g.l2, locked: false, ...(g.otherPreset ? { other: true } : {}), check: check.length ? check.join(', ') : null };
   }
 
   // ---- 인식한 젬 목록 (표에서 바로 수정) ----
   const editor = createEditor({
     table: els.table, getGems: () => review, setGems: (g) => { review = g; },
-    onChange: () => { edited = true; renderCounts(); },
+    onLock,
+    onChange: (f, g) => { if (!(f === 'locked' && g.other)) edited = true; renderCounts(); }, // 투구 젬의 잠금은 따로 기억하므로 '고친 내용'이 아님
     famFilter: () => tab, resetFam: () => {},
   });
   const famOf = (g) => GEM_TYPES[g.type]?.family;
@@ -98,10 +104,16 @@ export function createCapture(els, { onApply }) {
     if (warns) notes.push(`<span class="err">확인이 필요한 줄 ${warns}개</span>(노란 줄) — 틀린 값은 표에서 고치세요`);
     if (sum) for (const f of ['질서', '혼돈']) {
       const s = sum[f]; if (!s) continue;
-      if (s.equippedSets) notes.push(`${f}: 코어에 장착된 젬 포함 (맨 위에서 본 코어 ${s.equippedSets}개). 다른 코어에 장착된 젬은 그 코어를 골라 맨 위를 보여 줘야 들어갑니다`);
+      const m = merged[f];
+      if (m?.changed.length) notes.push(`<span class="err">${f}: 젬 배치가 바뀐 것 같습니다 (${m.changed.join(', ')}).</span> 다시 불러오세요. 화면에서 본 코어는 우선 화면 값을 썼습니다 <button class="btn small" data-act="reload">다시 불러오기</button>`);
+      else if (m?.foreign) notes.push(`<span class="err">${f}: 화면의 장착 젬이 불러온 캐릭터와 다릅니다.</span> 1단계의 캐릭터가 맞는지, 평소 쓰는 프리셋인지 확인한 뒤 초기화하고 다시 읽으세요. 둘 다 맞으면 다시 불러오세요 <button class="btn small" data-act="reload">다시 불러오기</button>`);
+      else if (m) notes.push(`${f}: 장착 젬 ${m.gems.filter((g) => g.core).length}개는 불러온 캐릭터 정보로 넣었습니다`);
       if (s.gaps.length) notes.push(`<span class="err">${f}: 못 읽은 줄 ${s.gaps.reduce((a, g) => a + g.missing, 0)}개 (${s.gaps.map((g) => (g.from === g.to ? `${g.from}` : `${g.from}~${g.to}`)).join(', ')}번째) — 그 위치로 스크롤해 잠깐 멈추면 채워집니다</span>`);
       if (!s.consistent) notes.push(`<span class="err">${f}: 같은 위치가 화면마다 다르게 읽힌 곳이 있습니다 — 노란 줄을 확인하세요</span>`);
     }
+    if (sum && Object.keys(sum).length && !Object.keys(merged).length) notes.push('<span class="err">1단계에서 캐릭터를 불러오면 나머지 장착 젬을 채우고 다른 프리셋 젬을 잠급니다</span>');
+    const locked = review.filter((g) => g.other && g.locked).length;
+    if (locked) notes.push(`다른 프리셋 젬 ${locked}개를 잠갔습니다${stream ? '' : ' <button class="btn small" data-act="unlock">모두 풀기</button>'}`);
     els.notes.innerHTML = notes.join('<br>');
     renderCover();
     els.apply.disabled = !review.length || !!stream;
@@ -131,7 +143,15 @@ export function createCapture(els, { onApply }) {
   /** 인식 결과로 목록을 새로 만듦 (사용자가 고친 내용은 사라짐) */
   function rebuild() {
     sum = summarize();
-    review = ['질서', '혼돈'].flatMap((f) => (sum[f] ? sum[f].rows.map((g) => toEditorGem(g, f)) : []));
+    merged = {};
+    const ch = getChar();
+    review = ['질서', '혼돈'].flatMap((f) => {
+      const s = sum[f]; if (!s) return [];
+      const conv = (rows) => rows.map((g) => toEditorGem(g, f));
+      if (!ch) return conv(s.rows);
+      merged[f] = mergeScan({ api: ch.api.filter((g) => famOf(g) === f), sets: s.sets.map(conv), rest: conv(s.rest), unlocked: ch.unlocked });
+      return merged[f].gems;
+    });
     edited = false;
     if (review.length && !review.some((g) => famOf(g) === tab)) tab = famOf(review[0]);
     renderList();
@@ -161,13 +181,13 @@ export function createCapture(els, { onApply }) {
     const s = fr.scale * (cv.width / cap.width), ax = fr.anchor.x, ay = fr.anchor.y;
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#2a78d6';
-    ctx.strokeRect(ax * s, ay * s, 428 * s, 32 * s);
+    ctx.strokeRect(ax * s, ay * s, GEO.anchor.w * s, GEO.anchor.h * s);
     const label = (g) => `${g.will}/${g.points} ${EFF[g.e1] ?? g.e1} ${g.l1} · ${EFF[g.e2] ?? g.e2} ${g.l2}${g.type ? ` · ${g.type}` : ''}${g.equipped ? ' · 장착' : ''}`;
     const fs = Math.max(10, Math.round(13 * s * 1.6));
     ctx.font = `600 ${fs}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
     fr.rows.forEach((g, r) => {
       const col = g.warn.length ? '#e0a100' : '#1b9e5a';
-      const x = (ax - 4) * s, y = (ay + 56 + 63 * r - 9) * s, bw = 404 * s, bh = 56 * s;
+      const x = ax * s, y = (ay + GEO.row0 + GEO.pitch * r - 11) * s, bw = 411 * s, bh = 60 * s;
       ctx.strokeStyle = col; ctx.strokeRect(x, y, bw, bh);
       // 읽은 값을 줄 왼쪽에 표시 (게임 화면과 바로 비교)
       const t = label(g), tw = ctx.measureText(t).width + 10, tx = Math.max(2, x - tw - 6);
@@ -253,7 +273,7 @@ export function createCapture(els, { onApply }) {
   // ---- 반영 / 초기화 ----
   els.apply.addEventListener('click', () => {
     if (!review.length || stream) return;
-    onApply(review.map(({ check, ...g }) => g));
+    onApply(review.map(({ check, ...g }) => g), ['질서', '혼돈'].filter((f) => sum?.[f]));
     edited = false;
     setStatus(`젬 ${review.length}개를 보유 젬 목록에 반영했습니다. 아래 <b>3. 계산</b>에서 계산을 누르세요.`);
   });
@@ -264,14 +284,29 @@ export function createCapture(els, { onApply }) {
       return;
     }
     els.reset.dataset.armed = ''; els.reset.textContent = '초기화';
-    frames = []; pendingKey = null; rejected = 0; lowRes = false; review = []; edited = false; lastFrame = null; sum = null;
-    renderList(); drawView();
+    clear();
     setStatus('인식 결과를 지웠습니다.');
   });
+  function clear() {
+    frames = []; pendingKey = null; rejected = 0; lowRes = false; review = []; edited = false; lastFrame = null; sum = null; merged = {};
+    renderList(); drawView();
+  }
+  els.notes.addEventListener('click', (e) => {
+    const act = e.target.closest('button[data-act]')?.dataset.act;
+    if (act === 'reload') onReload();
+    if (act === 'unlock') { for (const g of review) if (g.other && g.locked) { g.locked = false; onLock(g); } renderList(); }
+  });
+  /** 캐릭터를 (다시) 불러온 뒤 장착 젬을 새로 맞춤. switched면 다른 캐릭터이므로 인식 결과를 비움 */
+  function characterChanged(switched) {
+    if (switched && frames.length) { clear(); setStatus('캐릭터를 바꿔서 인식 결과를 비웠습니다.'); return; }
+    if (!frames.length) return;
+    if (edited) { setStatus('캐릭터 정보를 바꿨습니다. 표에서 고친 내용을 지키려고 인식한 목록은 그대로 두었습니다.'); return; }
+    rebuild();
+  }
   els.start.addEventListener('click', startShare);
   els.stop.addEventListener('click', stopShare);
   els.files.addEventListener('change', (e) => { readFiles(e.target.files); e.target.value = ''; });
   addEventListener('resize', drawView);
   renderList();
-  return { readFiles };
+  return { readFiles, characterChanged };
 }

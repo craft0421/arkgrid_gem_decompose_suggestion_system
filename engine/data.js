@@ -28,17 +28,20 @@ export function normEffect(name) {
   return EFFECT_ALIASES[n] ?? n.replace(/\s+/g, '');
 }
 
-// 딜러 효과 계수: 레벨 1당 전투력 %
-// 정확한 분수(1/30, 7/120, 1/12)로 둬야 floor(레벨합×계수, 0.01%)에서 부동소수 오차가 안 생김
-export const DEALER_EFFECT_FRAC = { 공격력: [1, 30], 추가피해: [7, 120], 보스피해: [1, 12] };
-export const DEALER_EFFECT_COEF = Object.fromEntries(
-  Object.entries(DEALER_EFFECT_FRAC).map(([k, [n, d]]) => [k, n / d]));
-export const DEALER_EFFECTS = Object.keys(DEALER_EFFECT_COEF);
-// coefficients.json 값과 어긋나면 바로 알 수 있게 확인
-for (const k of DEALER_EFFECTS) {
-  if (Math.abs(COEF.gem_effects_dealer[k] - DEALER_EFFECT_COEF[k]) > 1e-6) {
-    throw new Error(`딜러 효과 계수 불일치: ${k}`);
-  }
+// 역할별 젬 효과 계수: 레벨 1당 전투력 % [분자, 분모] (2부 이후, data/coefficients.json)
+// 분수로 둬야 0.01% 단위 내림(딜러)·반올림(서폿)에서 부동소수 오차가 안 생김. 다른 역할의 효과는 전투력에 반영되지 않음(게임 실측)
+const roleEffects = (names, table, round) => {
+  const frac = Object.fromEntries(names.map((e) => [e, table[e]]));
+  return { effects: names, frac, coef: Object.fromEntries(names.map((e) => [e, frac[e][0] / frac[e][1]])), round };
+};
+export const ROLES = {
+  딜러: roleEffects(['공격력', '추가피해', '보스피해'], COEF.gem_effects_dealer, false),
+  서폿: roleEffects(['낙인력', '아군피해강화', '아군공격강화'], COEF.gem_effects_support, true),
+};
+/** 레벨 합 L의 효과 % (0.01% 단위 정수): 딜러는 내림, 서폿은 반올림 */
+export function effectHundredths(role, e, L) {
+  const { frac, round } = ROLES[role], [n, d] = frac[e];
+  return round ? Math.floor((2 * L * 100 * n + d) / (2 * d)) : Math.floor((L * 100 * n) / d);
 }
 
 // 코어 등급: 공급 의지력과 활성 가능한 최대 구간

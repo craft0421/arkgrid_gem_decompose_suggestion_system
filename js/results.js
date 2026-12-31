@@ -11,7 +11,7 @@ const PAGE = 40;
 const pv = (g) => g.pHigh ?? g.pUse;
 const pct = (x) => (x * 100).toFixed(1) + '%';
 const effStr = (eff) => Object.entries(eff).map(([k, v]) => `${EFFECT_LABEL[k] || k} ${v}`).join(' · ');
-const runLabel = (m) => `${m.grade} · ${m.N}개 · ${m.iterations}회`;
+const runLabel = (m) => `${m.role ?? '딜러'} · ${m.grade} · ${m.N}개 · ${m.iterations}회`;
 
 export function createResults(els, { onEdit }) {
   const view = { cats: new Set(CAT_ORDER), sort: { key: 'p', dir: 1 }, showAll: false, onlyChanged: false };

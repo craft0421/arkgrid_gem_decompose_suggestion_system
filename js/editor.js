@@ -3,11 +3,12 @@ import { GEM_TYPES, TYPE_NAMES, EFFECT_LABEL, validateGem } from './model.js';
 
 
 /**
- * opts: { table, getGems(), setGems(gems), onChange(), famFilter(), resetFam(), reveal()? }
+ * opts: { table, getGems(), setGems(gems), onChange(field?, gem?), famFilter(), resetFam(), reveal()?, onLock(gem)? }
+ *   onLock: 다른 프리셋 젬(other)의 잠금을 사용자가 바꿨을 때 (다시 인식해도 기억하려고)
  */
 export function createEditor(opts) {
   const { table } = opts;
-  table.tHead.innerHTML = '<tr><th class="r">#</th><th>계열</th><th>타입</th><th class="r">필요 의지력</th><th class="r">포인트</th><th>효과 1</th><th>Lv</th><th>효과 2</th><th>Lv</th><th title="다른 프리셋에서 쓰는 젬 등: 판정에서 빼고 절대 분해 추천 안 함">잠금</th><th>확인</th><th></th></tr>';
+  table.tHead.innerHTML = '<tr><th class="r">#</th><th>계열</th><th>타입</th><th class="r">필요 의지력</th><th class="r">포인트</th><th>효과 1</th><th>Lv</th><th>효과 2</th><th>Lv</th><th title="체크한 젬은 판정에서 빼고 절대 분해 추천하지 않음. 다른 프리셋에서 쓰는 젬은 자동으로 체크">잠금</th><th>확인</th><th></th></tr>';
 
   function effectOptions(type, selected) {
     return GEM_TYPES[type].pool.map((e) => `<option value="${e}"${e === selected ? ' selected' : ''}>${EFFECT_LABEL[e]}</option>`).join('');
@@ -25,7 +26,7 @@ export function createEditor(opts) {
       `<td><select class="cell-in" data-f="e2" aria-label="효과 2">${effectOptions(g.type, g.e2)}</select></td>` +
       `<td><input class="cell-in lv" data-f="l2" type="number" min="1" max="5" value="${g.l2 ?? ''}" aria-label="효과 2 레벨"></td>` +
       `<td><input type="checkbox" data-f="locked"${g.locked ? ' checked' : ''} aria-label="잠금 (다른 프리셋용)"></td>` +
-      `<td>${errs.length ? `<span class="row-err">${errs.join(' · ')}</span>` : ''}${g.check ? ` <span class="chk-tag" title="값을 고치면 사라집니다">인식 확인: ${g.check}</span>` : ''}</td>` +
+      `<td>${g.core ? `<span class="eq-tag">장착 · ${g.core}</span> ` : g.other ? '<span class="other-tag" title="게임에서 노란 투구가 붙은 젬">다른 프리셋에서 사용</span> ' : ''}${errs.length ? `<span class="row-err">${errs.join(' · ')}</span>` : ''}${g.check ? ` <span class="chk-tag" title="값을 고치면 사라집니다">인식 확인: ${g.check}</span>` : ''}</td>` +
       `<td><button class="btn small danger" data-act="del" title="잘못 들어간 줄 지우기">삭제</button></td>`;
   }
 
@@ -66,12 +67,12 @@ export function createEditor(opts) {
       g.type = el.value;
       if (!pool.includes(g.e1)) g.e1 = pool.find((x) => x !== g.e2) ?? pool[0];
       if (!pool.includes(g.e2) || g.e2 === g.e1) g.e2 = pool.find((x) => x !== g.e1);
-    } else if (f === 'locked') g.locked = el.checked;
+    } else if (f === 'locked') { g.locked = el.checked; if (g.other) opts.onLock?.(g); }
     else if (f === 'e1' || f === 'e2') g[f] = el.value;
     else g[f] = el.value === '' ? null : Number(el.value);
-    g.check = null; // 사용자가 확인·수정함
+    if (f !== 'locked') g.check = null; // 사용자가 확인·수정함
     refreshRow(tr, g);
-    opts.onChange();
+    opts.onChange(f, g);
   });
 
   table.tBodies[0].addEventListener('click', (e) => {

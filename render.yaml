@@ -10,3 +10,4 @@ services:
     envVars:
       - key: LOSTARK_API_KEY
         sync: false
+      # 키를 더 쓰려면 Render의 Environment에서 LOSTARK_API_KEY_2, LOSTARK_API_KEY_3 …을 직접 추가 (없어도 됨)

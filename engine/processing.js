@@ -6,7 +6,7 @@
 //    비용 비율 상한(±100% 도달 시 미등장) 조건은 무시하고 '남은 횟수 1회' 조건만 적용
 //  - 초기화(1회)는 정책에서 쓰지 않음 (보수적: 실제보다 결과가 약간 나쁠 수 있음)
 //  - 다른 항목 보기 횟수는 RR_CAP까지만 추적 (넘치면 버림)
-import { GEM_TYPES, DEALER_EFFECT_COEF, PROCESS_GRADES } from './data.js';
+import { GEM_TYPES, ROLES, PROCESS_GRADES } from './data.js';
 import { makeRng, drawDistinct } from './rng.js';
 
 const MAX_ATTEMPTS = 9;
@@ -84,13 +84,14 @@ function hash(s) { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(
 
 /**
  * 완성 젬의 단독 가치 u (전투력 % 단위의 근사 점수). 가공 정책의 목표값.
- *   u = A × (의지력 효율 + 포인트) + Σ 딜러 효과 계수 × 레벨
+ *   u = A × (의지력 효율 + 포인트) + Σ 그 역할의 효과 계수 × 레벨
  * A: 의지력 효율·포인트 1당 가치. 기본 0.3 → 효율·포인트가 효과보다 우선, 효과는 동점 깨기 이상.
  */
-export function makeUtility({ A = 0.3 } = {}) {
+export function makeUtility({ A = 0.3, role = '딜러' } = {}) {
+  const { coef } = ROLES[role];
   return function u(o, e1, e2, pool) {
-    const c1 = DEALER_EFFECT_COEF[pool[e1]] || 0;
-    const c2 = DEALER_EFFECT_COEF[pool[e2]] || 0;
+    const c1 = coef[pool[e1]] || 0;
+    const c2 = coef[pool[e2]] || 0;
     return A * (o[0] + o[1]) + c1 * o[2] + c2 * o[3];
   };
 }
@@ -157,16 +158,16 @@ function afterValue(V, code, o, e1, e2, r, rr, pool, utility) {
   return val(o, e1, e2, rr); // 비용 ±, 유지
 }
 
-// 정책 캐시: 효과 풀(타입 계열 무관하게 3종)별로 한 번만 계산
+// 정책 캐시: 효과 풀(타입 계열 무관하게 3종)·역할별로 한 번만 계산
 const policyCache = new Map();
-const policyKey = (pool, opts) => `${pool.join(',')}|${opts.A ?? 0.3}|${opts.samples ?? OFFER_SAMPLES}`;
+const policyKey = (pool, opts) => `${pool.join(',')}|${opts.A ?? 0.3}|${opts.samples ?? OFFER_SAMPLES}|${opts.role ?? '딜러'}`;
 export function getPolicy(gemType, opts = {}) {
   const pool = GEM_TYPES[gemType].pool;
   const key = policyKey(pool, opts);
   let p = policyCache.get(key);
   if (!p) {
-    p = buildPolicy(pool, { utility: makeUtility({ A: opts.A }), samples: opts.samples });
-    p.opts = { A: opts.A, samples: opts.samples };
+    p = buildPolicy(pool, { utility: makeUtility({ A: opts.A, role: opts.role }), samples: opts.samples });
+    p.opts = { A: opts.A, samples: opts.samples, role: opts.role };
     policyCache.set(key, p);
   }
   return p;
@@ -178,7 +179,7 @@ export function exportPolicies() {
 }
 export function importPolicies(list) {
   for (const { key, pool, opts, samples, V } of list) {
-    if (!policyCache.has(key)) policyCache.set(key, { pool, V, samples, opts, utility: makeUtility({ A: opts?.A }) });
+    if (!policyCache.has(key)) policyCache.set(key, { pool, V, samples, opts, utility: makeUtility({ A: opts?.A, role: opts?.role }) });
   }
 }
 

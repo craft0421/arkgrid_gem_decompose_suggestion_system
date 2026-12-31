@@ -1,5 +1,5 @@
 // 계열 하나(질서 또는 혼돈)의 최적 젬 배치 (PLAN.md 3-4)
-// 목표: Σ_코어 ln(1 + 코어%/100) + Σ_젬 효과가치/100 최대화
+// 목표: Σ_코어 core.logValue + Σ_젬 효과가치/100 최대화
 //  - 코어마다 젬 ≤ 4개, 필요 의지력 합 ≤ 코어 공급 의지력
 //  - 젬 효과는 원래 전체 레벨합에 floor를 취해 곱하지만, 젬 하나의 효과가 작아 배치 비교에는 선형 근사를 쓴다
 //    (최종 전투력은 cp.placementMultiplier로 정확히 다시 계산)
@@ -11,7 +11,7 @@ const MAX_PER_CORE = 4;
 const MAX_CAND = 96;
 const EPS = 1e-13;
 
-function coreLogValue(core, pts) { return Math.log1p(core.pct(pts) / 100); }
+function coreLogValue(core, pts) { return core.logValue(pts); }
 
 /**
  * cores: makeCore 결과 배열 (같은 계열), gems: makeGem 결과 배열 (같은 계열)

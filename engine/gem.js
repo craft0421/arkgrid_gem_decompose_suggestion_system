@@ -1,10 +1,11 @@
 // 젬 데이터 모델
-import { GEM_TYPES, DEALER_EFFECT_COEF, normEffect } from './data.js';
+import { GEM_TYPES, ROLES, normEffect } from './data.js';
 
-/** 딜러 기준 효과 가치 (전투력 %, 레벨당 계수 합. floor 무시한 선형 근사) */
-export function dealerEff(effects) {
+/** 역할 기준 효과 가치 (전투력 %, 레벨당 계수 합. 0.01% 단위 내림·반올림은 무시한 선형 근사). weights = cp.effectWeights (없으면 1) */
+export function effectValue(effects, role = '딜러', weights) {
+  const { coef } = ROLES[role];
   let v = 0;
-  for (const [e, lv] of Object.entries(effects)) v += (DEALER_EFFECT_COEF[e] || 0) * lv;
+  for (const [e, lv] of Object.entries(effects)) v += (coef[e] || 0) * lv * (weights?.[e] ?? 1);
   return v;
 }
 
@@ -13,7 +14,7 @@ export function dealerEff(effects) {
  * 입력: { type:'안정', willEff:1~5 또는 will(필요 의지력), points:1~5,
  *         effects: [['공격력',1],['추가피해',4]] 또는 {공격력:1, 추가피해:4}, id?, locked? }
  */
-export function makeGem(input, idx = 0) {
+export function makeGem(input, idx = 0, role = '딜러', weights) {
   const t = GEM_TYPES[input.type];
   if (!t) throw new Error(`젬 타입 오류: ${input.type}`);
   let willEff = input.willEff;
@@ -38,7 +39,8 @@ export function makeGem(input, idx = 0) {
     will: t.baseWill - willEff,
     points: input.points,
     effects,
-    eff: dealerEff(effects),
+    role,
+    eff: effectValue(effects, role, weights),
     locked: !!input.locked,
     source: input.source ?? 'held',
   };

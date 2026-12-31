@@ -4,17 +4,33 @@
 // 순서: 화면을 1080 기준 배율로 맞춤 → 정렬 막대("의지력 순 ▲ / 포인트 순 ▼")를 찾아 목록 위치를 정함(창 이동 대응)
 //      → 9줄을 읽음(숫자·효과·Lv·장착·타입) → 스크롤 막대 위치 → 여러 장을 겹침+스크롤 위치로 이어 붙임
 // 주의: 목록에는 같은 계열의 '다른 코어에 장착된 젬'이 나오지 않음 (선택한 코어에 장착된 젬 + 미장착 젬만)
+//       장착 젬 24개는 공식 API에서 받으므로 화면의 장착 줄은 대조에만 씀 (web/js/model.js mergeScan)
 
 // ---- 기준 좌표 (1920×1080, 정렬 막대 왼쪽 위 = 원점) ----
+// 2부(2026-12-23) 이후 화면. 실측: screenshot/part2 젬 탭 6장, 막대 왼쪽 위 (1265, 361)
 export const GEO = {
+  anchor: { w: 428, h: 32 },
+  row0: 53, pitch: 65, line2: 29,     // 첫 줄 숫자 윗변(원점 기준), 줄 간격, 둘째 줄 오프셋
+  digitX: 67, digitW: 24,             // 숫자 탐색 영역
+  bandX: 128, bandW: 185,             // 효과 줄 (이름 + Lv), 해제 버튼 장식 앞까지
+  btnX: 328, btnW: 60, btnTint: 45,   // 해제 버튼. 2부부터 푸른빛이 강함(파랑−빨강 24~37)
+  glyphX: 18, glyphDy: 5, glyphS: 26, // 타입 문양 (줄 윗변 기준)
+  iconX: 2, iconW: 52,                // 아이콘 전체 (계열 색 판별)
+  helmX: 34, helmY: 26, helmW: 23, helmH: 22, // 노란 투구(다른 프리셋에서 쓰는 젬) 표시 자리: 아이콘 오른쪽 아래
+  thumbX: 421, thumbW: 7, trackTop: 51, trackBottom: 596, // 스크롤 막대 (원점 기준 y)
+  thumbRange: 485,                    // 손잡이 이동 범위: 맨 위 51 ~ 맨 아래 536 (실측 2026-12-31)
+  rows: 9,
+};
+/** 2부 이전 화면. 사이트에서는 안 쓰고 옛 캡처로 만든 견본·테스트에만 씀 */
+export const GEO_PART1 = {
   anchor: { w: 428, h: 32 },          // 정렬 막대 두 칸 영역 (기준 화면 x 1272~1700, y 268~300)
   row0: 56, pitch: 63, line2: 28,     // 첫 줄 숫자 윗변(원점 기준), 줄 간격, 둘째 줄 오프셋
   digitX: 64, digitW: 24,             // 숫자 탐색 영역
   bandX: 126, bandW: 242,             // 효과 줄 (이름 + Lv)
-  btnX: 328, btnW: 60,                // 해제 버튼
+  btnX: 328, btnW: 60, btnTint: 25,   // 해제 버튼
   glyphX: 16, glyphDy: 6, glyphS: 26, // 타입 문양 (줄 윗변 기준)
   iconX: 2, iconW: 52,                // 아이콘 전체 (계열 색 판별)
-  thumbX: 416, thumbW: 11, trackTop: 59, trackBottom: 594, // 스크롤 막대 (원점 기준 y)
+  thumbX: 416, thumbW: 11, trackTop: 59, trackBottom: 594, thumbRange: 475, // 스크롤 막대 (원점 기준 y)
   rows: 9,
 };
 const LINE_H = 17;
@@ -36,6 +52,17 @@ const whiteL = (r, g, b) => clip01((Math.min(r, g, b) - 60) / 150);
 const yellowL = (r, g, b) => (Math.min(r, g) - b > 30 ? clip01(((r + g) / 2 - 70) / 110) : 0);
 const glyphL = (r, g, b) => clip01((Math.min(r, g, b) - 150) / 80);
 
+/**
+ * 숫자용 흰 글씨 세기: 배경이 밝은 줄(고대 젬의 크림색 배경, 최소 채널 약 100)은 배경만큼 기준을 올림.
+ * 어두운 배경(중앙값 48 이하)에서는 whiteL과 똑같음
+ */
+function digitField(img, x0, y0, w, h) {
+  const v = [];
+  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (x >= 0 && y >= 0 && x < img.width && y < img.height) v.push(Math.min(...px(img, x, y)));
+  v.sort((a, b) => a - b);
+  const lo = Math.min(160, Math.max(60, (v[v.length >> 1] ?? 0) + 12));
+  return field(img, x0, y0, w, h, (r, g, b) => clip01((Math.min(r, g, b) - lo) / (210 - lo)));
+}
 function field(img, x0, y0, w, h, fn) {
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -98,7 +125,7 @@ function grayDown(img, k) { // k배 축소 흑백
   }
   return { w: W, h: H, d: out };
 }
-/** 템플릿 대조 (평균 절대차). 반환 { x, y, score } — score 낮을수록 일치 */
+/** 템플릿 대조 (평균 절대차, 밝기 그대로). 반환 { x, y, score } — score 낮을수록 일치. 기본 방식 */
 function matchTemplate(G, T, x0 = 0, y0 = 0, x1 = G.w - T.w, y1 = G.h - T.h, step = 1) {
   let best = { x: 0, y: 0, score: Infinity };
   const tn = T.w * T.h;
@@ -114,14 +141,93 @@ function matchTemplate(G, T, x0 = 0, y0 = 0, x1 = G.w - T.w, y1 = G.h - T.h, ste
   }
   return best;
 }
-/** 기준 크기 이미지에서 정렬 막대 위치 찾기 (거친 탐색 → 정밀 보정) */
-export function findAnchor(img, T) {
+/**
+ * 템플릿 대조 — 밝기·대비를 맞춘 뒤 모양만 비교. **기본 방식으로 못 찾았을 때만** 씀 (readFrame).
+ * 창마다 평균을 빼고 표준편차로 나눈 값끼리 평균 절대차. 점수는 템플릿 표준편차를 곱해 기본 방식과 같은 단위.
+ * 대비가 낮은 엉뚱한 무늬도 '모양'만 비슷하면 맞을 수 있어서, 찾은 뒤 밝기를 되돌려 기본 방식으로 한 번 더 확인함.
+ */
+function matchTemplateNorm(G, T, x0 = 0, y0 = 0, x1 = G.w - T.w, y1 = G.h - T.h) {
+  const tn = T.w * T.h;
+  if (!T.n) { // 템플릿 정규화 (한 번만)
+    let m = 0; for (let i = 0; i < tn; i++) m += T.d[i]; m /= tn;
+    let v = 0; for (let i = 0; i < tn; i++) v += (T.d[i] - m) ** 2;
+    const sd = Math.sqrt(v / tn) || 1;
+    T.n = Float32Array.from(T.d, (t) => (t - m) / sd); T.mean = m; T.sd = sd;
+  }
+  // 창 평균·표준편차를 빠르게 구하려고 적분 영상(합, 제곱합)
+  const W1 = G.w + 1, S = new Float64Array(W1 * (G.h + 1)), Q = new Float64Array(W1 * (G.h + 1));
+  for (let y = 0; y < G.h; y++) {
+    let rs = 0, rq = 0;
+    for (let x = 0; x < G.w; x++) {
+      const v = G.d[y * G.w + x]; rs += v; rq += v * v;
+      S[(y + 1) * W1 + x + 1] = S[y * W1 + x + 1] + rs; Q[(y + 1) * W1 + x + 1] = Q[y * W1 + x + 1] + rq;
+    }
+  }
+  const box = (A, x, y) => A[(y + T.h) * W1 + x + T.w] - A[y * W1 + x + T.w] - A[(y + T.h) * W1 + x] + A[y * W1 + x];
+  let best = { x: 0, y: 0, score: Infinity }, bestN = Infinity;
+  for (let y = Math.max(0, y0); y <= Math.min(y1, G.h - T.h); y++) {
+    for (let x = Math.max(0, x0); x <= Math.min(x1, G.w - T.w); x++) {
+      const m = box(S, x, y) / tn, sd = Math.sqrt(Math.max(0, box(Q, x, y) / tn - m * m));
+      if (sd < 2) continue; // 거의 단색인 곳은 건너뜀 (정규화하면 잡음만 커짐)
+      const inv = 1 / sd, lim = bestN * tn;
+      let s = 0;
+      for (let ty = 0; ty < T.h && s < lim; ty++) {
+        const gi = (y + ty) * G.w + x, ti = ty * T.w;
+        for (let tx = 0; tx < T.w; tx++) s += Math.abs((G.d[gi + tx] - m) * inv - T.n[ti + tx]);
+      }
+      if (s / tn < bestN) { bestN = s / tn; best = { x, y, score: bestN * T.sd }; }
+    }
+  }
+  return best;
+}
+/** 기준 크기 이미지에서 정렬 막대 위치 찾기 (거친 탐색 → 정밀 보정). norm = 밝기 맞춘 비교 */
+export function findAnchor(img, T, norm = false) {
+  const mt = norm ? matchTemplateNorm : matchTemplate;
   const k = T.anchorQ.k;
   const G = grayDown(img, k);
-  const coarse = matchTemplate(G, T.anchorQ);
+  const coarse = mt(G, T.anchorQ);
   const G1 = grayDown(img, 1);
-  const fine = matchTemplate(G1, T.anchorF, coarse.x * k - k * 2, coarse.y * k - k * 2, coarse.x * k + k * 2, coarse.y * k + k * 2);
-  return fine;
+  return mt(G1, T.anchorF, coarse.x * k - k * 2, coarse.y * k - k * 2, coarse.x * k + k * 2, coarse.y * k + k * 2);
+}
+
+/**
+ * 화면 밝기 추정 (찾은 정렬 막대 위치에서). 화면 ≈ gain × 기준 + bias, meanDiff = 막대 평균 밝기 − 기준 평균.
+ * 4배 축소(anchorQ)끼리 비교: 해상도를 맞추며 생기는 흐림은 대비를 낮춰 '어두워졌다'로 오인되는데(원본 크기 비교 시 gain 0.74~0.93),
+ * 축소하면 흐림 영향이 거의 사라짐(정상 화면 26가지 해상도에서 gain 0.91~1.07). 평균 밝기는 흐림과 무관.
+ */
+export function estimateBrightness(img, T, ax, ay) {
+  const Q = T.anchorQ, k = Q.k, n = Q.w * Q.h;
+  ax -= Q.ox; ay -= Q.oy; // 축소 견본은 k의 배수 위치에서 떴으므로 막대 왼쪽 위와의 차이만큼 맞춤 (1px만 어긋나도 gain이 0.6 → 0.49로 틀어짐)
+  let mx = 0, my = 0;
+  const ys = new Float32Array(n);
+  for (let y = 0; y < Q.h; y++) for (let x = 0; x < Q.w; x++) {
+    let s = 0;
+    for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) {
+      const X = ax + x * k + dx, Y = ay + y * k + dy;
+      if (X >= 0 && Y >= 0 && X < img.width && Y < img.height) { const [r, g, b] = px(img, X, Y); s += (r + g + b) / 3; }
+    }
+    ys[y * Q.w + x] = s / (k * k); my += ys[y * Q.w + x]; mx += Q.d[y * Q.w + x];
+  }
+  mx /= n; my /= n;
+  let sxy = 0, sxx = 0;
+  for (let i = 0; i < n; i++) { sxy += (Q.d[i] - mx) * (ys[i] - my); sxx += (Q.d[i] - mx) ** 2; }
+  const gain = sxx > 0 ? sxy / sxx : 1;
+  return { gain, bias: my - gain * mx, meanDiff: my - mx };
+}
+/**
+ * 밝기가 기준과 확실히 다를 때만 화면 전체를 기준 밝기로 되돌림.
+ * 기준: 막대 평균 밝기 차이 3 초과. 실측 — 정상 캡처 98장(모든 해상도) −0.8~+1.5, 밝기 10%만 바꿔도 ±5.5 이상, 실제 문의 화면 −18.8.
+ * → 정상 화면은 보정하지 않으므로 예전과 결과가 똑같음.
+ */
+export const BRIGHTNESS_TRIGGER = 3;
+export function normalizeBrightness(img, est, force = false) {
+  const { gain, bias, meanDiff } = est;
+  if ((!force && Math.abs(meanDiff) <= BRIGHTNESS_TRIGGER) || !(gain > 0.2 && gain < 5)) return img;
+  const data = new Uint8ClampedArray(img.data.length), inv = 1 / gain;
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = (img.data[i] - bias) * inv; data[i + 1] = (img.data[i + 1] - bias) * inv; data[i + 2] = (img.data[i + 2] - bias) * inv; data[i + 3] = 255;
+  }
+  return { width: img.width, height: img.height, data };
 }
 
 /** 직전 위치 hint {x,y} 주변 ±r px만 대조 */
@@ -135,17 +241,17 @@ export function findAnchorNear(img, T, hint, r = 4) {
 }
 
 // ---- 한 줄 특징 추출 (템플릿 생성과 인식이 같은 함수를 씀) ----
-export function rowFeatures(img, ax, ay, r) {
-  const top = ay + GEO.row0 + GEO.pitch * r;
+export function rowFeatures(img, ax, ay, r, geo = GEO) {
+  const top = ay + geo.row0 + geo.pitch * r;
   const f = { r };
-  for (const [li, dy] of [[0, 0], [1, GEO.line2]]) {
+  for (const [li, dy] of [[0, 0], [1, geo.line2]]) {
     const y0 = top + dy - 3;
-    const dg = field(img, ax + GEO.digitX, y0, GEO.digitW, LINE_H, whiteL);
+    const dg = digitField(img, ax + geo.digitX, y0, geo.digitW, LINE_H);
     let c0 = -1;
     for (let c = 0; c < dg.w; c++) if (colMax(dg, c) > 0.4) { c0 = c; break; }
     f[`d${li}`] = c0 < 0 ? null : sub(dg, c0, 10);
-    const bw = field(img, ax + GEO.bandX, y0, GEO.bandW, LINE_H, whiteL);
-    const by = field(img, ax + GEO.bandX, y0, GEO.bandW, LINE_H, yellowL);
+    const bw = field(img, ax + geo.bandX, y0, geo.bandW, LINE_H, whiteL);
+    const by = field(img, ax + geo.bandX, y0, geo.bandW, LINE_H, yellowL);
     const yc = []; for (let c = 0; c < by.w; c++) if (colMax(by, c) > 0.45) yc.push(c);
     if (!yc.length) { f[`n${li}`] = null; f[`l${li}`] = null; continue; }
     const runs = []; let s = yc[0], p = yc[0];
@@ -156,28 +262,42 @@ export function rowFeatures(img, ax, ay, r) {
     let n0 = -1; for (let c = 0; c < nameEnd; c++) if (colMax(bw, c) > 0.4) { n0 = c; break; }
     f[`n${li}`] = n0 < 0 ? null : sub(sub(bw, 0, nameEnd), n0, 120);
   }
-  // 해제 버튼(회색 상자) 비율
+  // 해제 버튼(회색 상자) 비율. 마우스를 올린 줄은 배경 전체가 밝아지므로(42 → 57) 버튼 왼쪽 빈 배경보다 확실히 밝은 픽셀만 셈
+  const bgs = [];
+  for (let y = top + 4; y < top + 30; y += 3) for (let x = ax + 300; x < ax + 314; x += 3) { const [R, G, B] = px(img, x, y); bgs.push((R + G + B) / 3); }
+  bgs.sort((a, b) => a - b);
+  const btnLo = Math.max(55, bgs[bgs.length >> 1] + 10);
   let gray = 0, n = 0;
-  for (let y = top + 4; y < top + 30; y++) for (let x = ax + GEO.btnX; x < ax + GEO.btnX + GEO.btnW; x++) {
+  for (let y = top + 4; y < top + 30; y++) for (let x = ax + geo.btnX; x < ax + geo.btnX + geo.btnW; x++) {
     const [R, G, B] = px(img, x, y); const m = (R + G + B) / 3;
-    if (Math.abs(R - B) < 25 && m > 55 && m < 140) gray++; n++;
+    if (Math.abs(R - B) < geo.btnTint && m > btnLo && m < 140) gray++; n++;
   }
   f.btn = gray / n;
-  f.glyph = field(img, ax + GEO.glyphX, top + GEO.glyphDy, GEO.glyphS, GEO.glyphS, glyphL);
+  f.glyph = field(img, ax + geo.glyphX, top + geo.glyphDy, geo.glyphS, geo.glyphS, glyphL);
   // 아이콘 색: 파랑이 더 세면 혼돈
   let rs = 0, bs = 0;
-  for (let y = top + 2; y < top + 32; y++) for (let x = ax + GEO.iconX + 8; x < ax + GEO.iconX + 38; x++) { const [R, , B] = px(img, x, y); rs += R; bs += B; }
+  for (let y = top + 2; y < top + 32; y++) for (let x = ax + geo.iconX + 8; x < ax + geo.iconX + 38; x++) { const [R, , B] = px(img, x, y); rs += R; bs += B; }
   f.family = bs > rs ? '혼돈' : '질서';
+  // 노란 투구: 아이콘 배경(고대·유물의 갈색 포함)에는 없는 진한 노랑의 비율. 실측 있음 0.27~0.30, 없음 0.00 (171줄)
+  f.helmet = 0;
+  if (geo.helmX != null) {
+    let y1 = 0;
+    for (let y = top + geo.helmY; y < top + geo.helmY + geo.helmH; y++) for (let x = ax + geo.helmX; x < ax + geo.helmX + geo.helmW; x++) {
+      if (x < 0 || y < 0 || x >= img.width || y >= img.height) continue;
+      const [R, G, B] = px(img, x, y); if (Math.min(R, G) - B > 130) y1++;
+    }
+    f.helmet = y1 / (geo.helmW * geo.helmH);
+  }
   return f;
 }
 
 /** 스크롤 막대 손잡이 윗변 (원점 기준 y). 막대가 없으면 null */
-export function thumbTop(img, ax, ay) {
-  const x0 = ax + GEO.thumbX;
+export function thumbTop(img, ax, ay, geo = GEO) {
+  const x0 = ax + geo.thumbX;
   let run = 0, start = -1;
-  for (let y = ay + GEO.trackTop - 2; y < ay + GEO.trackBottom + 14; y++) {
-    let s = 0; for (let x = x0; x < x0 + GEO.thumbW; x++) { const [r, g, b] = px(img, x, y); s += (r + g + b) / 3; }
-    if (s / GEO.thumbW > 60) { if (run === 0) start = y; run++; if (run >= 30) return start - ay; } else run = 0;
+  for (let y = ay + geo.trackTop - 2; y < ay + geo.trackBottom + 14; y++) {
+    let s = 0; for (let x = x0; x < x0 + geo.thumbW; x++) { const [r, g, b] = px(img, x, y); s += (r + g + b) / 3; }
+    if (s / geo.thumbW > 60) { if (run === 0) start = y; run++; if (run >= 30) return start - ay; } else run = 0;
   }
   return null;
 }
@@ -255,7 +375,7 @@ export function classifyRow(f, T, scale = 1, tol = 1) {
     // 견본 없는 타입(예: 불변)이 후보에 있으면, 문양이 견본과 충분히 가까울 때만 확신
     if (!g || (withTpl.length < cands.length && g.d > T.thr.문양 * loose) || g.margin < T.thr.margin) warn.push('타입 확인 필요');
   } else warn.push('타입 판별 불가(효과·의지력 조합이 맞는 타입 없음)');
-  return { type, family: f.family, will, points, e1, l1, e2, l2, equipped: f.btn > 0.3, warn };
+  return { type, family: f.family, will, points, e1, l1, e2, l2, equipped: f.btn > 0.15, otherPreset: f.helmet > 0.12, warn }; // 해제 버튼 있는 줄 0.27~0.56, 없는 줄 0.00~0.01 (감마가 바뀐 화면 포함 실측) → 가운데 0.15
 }
 
 /** 이미지 한 장 → { ok, anchor, scale, thumb, family, rows } */
@@ -266,15 +386,34 @@ export function readFrame(raw, T, opts = {}) {
   // 직전 화면의 기준 위치 근처를 먼저 봄 (창을 옮기지 않았다면 전체 탐색을 건너뛰어 빠름)
   let anchor = opts.hint ? findAnchorNear(img, T, opts.hint) : null;
   if (!anchor || anchor.score > T.thr.anchor) anchor = findAnchor(img, T);
-  const tol = opts.tol ?? 1;
-  if (anchor.score > T.thr.anchor * tol) return { ok: false, reason: '젬 목록을 찾지 못함 (아크 그리드 → 젬 탭이 보이는지 확인)', anchor, scale };
+  const tol = opts.tol ?? 1, lim = T.thr.anchor * tol;
+  let brightness = null, img2 = img;
+  if (anchor.score <= lim) {
+    // 기본 방식으로 찾음: 막대 평균 밝기가 기준과 확실히 다를 때만 밝기를 되돌려 글자·문양을 읽음 (정상 화면은 보정 없음)
+    brightness = estimateBrightness(img, T, anchor.x, anchor.y);
+    img2 = normalizeBrightness(img, brightness);
+  } else {
+    // 못 찾음 → 화면이 어둡거나 밝게 잡혔을 수 있으니 밝기를 맞춰 한 번 더 찾음 (2026-11-29 실제 문의: 약 35% 어두운 화면)
+    // 엉뚱한 화면을 젬 목록으로 오인하지 않게: 찾은 곳의 밝기를 기준으로 되돌린 뒤 기본 방식으로 다시 대조해 통과해야만 인정
+    const cand = findAnchor(img, T, true);
+    if (cand.score <= lim) {
+      const est = estimateBrightness(img, T, cand.x, cand.y);
+      if (est.gain > 0.4 && est.gain < 2.5) {
+        const fixed = normalizeBrightness(img, est, true);
+        const check = findAnchorNear(fixed, T, cand, 1);
+        if (check && check.score <= lim) { anchor = check; brightness = est; img2 = fixed; }
+      }
+    }
+    if (img2 === img) return { ok: false, reason: '젬 목록을 찾지 못함 (아크 그리드 → 젬 탭이 보이는지 확인)', anchor, scale };
+  }
+  const corrected = img2 !== img;
   const rows = [];
   for (let r = 0; r < GEO.rows; r++) {
-    const g = classifyRow(rowFeatures(img, anchor.x, anchor.y, r), T, scale, tol);
+    const g = classifyRow(rowFeatures(img2, anchor.x, anchor.y, r), T, scale, tol);
     if (g) rows.push(g);
   }
   const fam = rows.length ? (rows.filter((g) => g.family === '혼돈').length > rows.length / 2 ? '혼돈' : '질서') : null;
-  return { ok: true, anchor, scale, thumb: thumbTop(img, anchor.x, anchor.y), family: fam, rows };
+  return { ok: true, anchor, scale, thumb: thumbTop(img2, anchor.x, anchor.y), family: fam, rows, brightness: { ...brightness, corrected } };
 }
 
 // ---- 템플릿 (scripts/build-rec-templates.js가 만든 압축 데이터 → 사용 형태) ----
@@ -288,13 +427,12 @@ export function prepareTemplates(raw) {
   for (let i = 0; i < anchorF.d.length; i++) anchorF.d[i] *= 255;
   const anchorQ = unpack(raw.anchorQ);
   for (let i = 0; i < anchorQ.d.length; i++) anchorQ.d[i] *= 255;
-  anchorQ.k = raw.anchorQ.k;
+  anchorQ.k = raw.anchorQ.k; anchorQ.ox = raw.anchorQ.ox ?? 0; anchorQ.oy = raw.anchorQ.oy ?? 0;
   return { anchorF, anchorQ, digit: raw.digit.map(unpack), lv: raw.lv.map(unpack), name: raw.name.map(unpack), glyph: raw.glyph.map(unpack), thr: raw.thr };
 }
 
 // ---- 여러 장 이어 붙이기 ----
 const rowKey = (g) => `${g.type}|${g.will}|${g.points}|${g.e1}${g.l1}|${g.e2}${g.l2}|${g.equipped ? 1 : 0}`;
-const THUMB_RANGE = 475; // 손잡이 이동 범위(px): 막대 위 끝~손잡이 최저 위치 (1080 기준 실측, 손잡이 크기는 줄 수와 무관)
 
 /**
  * 같은 스크롤 위치(손잡이 ±1px)에서 찍힌 화면들을 줄마다 다수결로 하나로 합침.
@@ -325,18 +463,24 @@ function consensus(group) {
  *
  * 목록 구조: 맨 위에 '선택한 코어'의 장착 젬 e개(0~4, 해제 버튼 있음) + 아래에 미장착 젬 U개(어느 코어를 골라도 같은 순서).
  * 다른 코어에 장착된 젬은 목록에 안 나옴 → 코어를 바꾸면 e와 전체 길이(U+e)가 달라짐. 모든 젬을 해제한 프리셋이면 e=0.
- * 화면의 첫 줄 위치 = (손잡이 위치 − 맨 위) / 한 줄 픽셀, 한 줄 픽셀 = 475 / (U+e − 9).
+ * 화면의 첫 줄 위치 = (손잡이 위치 − 맨 위) / 한 줄 픽셀, 한 줄 픽셀 = GEO.thumbRange / (U+e − 9).
  * U 후보마다, 화면마다 가능한 e(줄 경계에서 1.5px 안 + 맨 위 장착 줄 수가 맞는 것) 중 이미 놓인 내용과 가장 맞는 e를 골라 놓고,
  * (겹친 칸 내용이 다른 수×3 + 못 본 칸 수)가 가장 적은 U를 고름. e는 맨 위 화면에서 본 값들로 제한(맨 위를 못 봤으면 0~4).
- * 반환 { rows(장착 젬 묶음들 + 미장착 U줄), total, gaps:[{after, missing, from, to}], consistent, conflicts, equippedSets }
+ * 반환 { rows(장착 젬 묶음들 + 미장착 U줄), sets(장착 젬 묶음들), rest(미장착 줄), total, gaps:[{after, missing, from, to}], consistent, conflicts, equippedSets }
  */
 export function stitch(frames) {
   const fs = frames.filter((f) => f.ok && f.rows.length);
-  if (!fs.length) return { rows: [], total: 0, gaps: [], consistent: true, conflicts: 0, equippedSets: 0 };
+  if (!fs.length) return { rows: [], sets: [], rest: [], total: 0, gaps: [], consistent: true, conflicts: 0, equippedSets: 0 };
   const withT = fs.filter((f) => f.thumb != null);
   if (!withT.length) { // 스크롤 막대 없음 = 9줄 이하 한 화면
-    const rows = consensus(fs);
-    return { rows, total: rows.length, gaps: [], consistent: true, conflicts: 0, equippedSets: 0 };
+    const heads = new Map(), tails = [];
+    for (const f of fs) {
+      let q = 0; while (q < f.rows.length && f.rows[q].equipped) q++;
+      if (q) heads.set(f.rows.slice(0, q).map(rowKey).sort().join(','), f.rows.slice(0, q));
+      tails.push({ rows: f.rows.slice(q) });
+    }
+    const sets = [...heads.values()], rest = consensus(tails), rows = [...sets.flat(), ...rest];
+    return { rows, sets, rest, total: rows.length, gaps: [], consistent: true, conflicts: 0, equippedSets: sets.length };
   }
   // 손잡이 위치(±1px)와 내용(9줄 중 7줄 이상 같음)으로 묶고 묶음마다 다수결
   const sorted = withT.slice().sort((a, b) => a.thumb - b.thumb);
@@ -363,7 +507,7 @@ export function stitch(frames) {
       const out = [];
       for (const e of eAllowed) {
         const N = U + e; if (N <= 9 || N < g.rows.length) continue;
-        const p = THUMB_RANGE / (N - 9), start = Math.round(g.off / p), err = Math.abs(g.off - start * p);
+        const p = GEO.thumbRange / (N - 9), start = Math.round(g.off / p), err = Math.abs(g.off - start * p);
         if (err > Math.min(1.5, 0.3 * p) || start + g.rows.length > N) continue;
         if (start < e ? g.q !== e - start : start === 0 && g.q > 0) continue; // 맨 위에 보이는 장착 줄 수가 맞아야 함 (아래쪽 화면은 장착 표시 오인식에 흔들리지 않게 보지 않음)
         out.push({ e, start, mis: (err / p) ** 2 });
@@ -393,7 +537,7 @@ export function stitch(frames) {
   for (let U = Math.max(1, maxLen - 4); U <= 200; U++) { const r = place(U); if (r && (!best || r.score < best.score)) best = r; }
   if (!best) { // 스크롤 위치로 못 맞춤 (손잡이 인식 이상): 위치 순서대로 단순히 잇고 경고
     const rows = groups.flatMap((g) => g.rows);
-    return { rows, total: rows.length, gaps: [], consistent: false, conflicts: 0, equippedSets: 0 };
+    return { rows, sets: [], rest: rows, total: rows.length, gaps: [], consistent: false, conflicts: 0, equippedSets: 0 };
   }
   // 장착 젬: 선택한 코어마다 다른 묶음 → 내용이 같은 묶음은 하나로
   const eqSets = new Map();
@@ -425,5 +569,5 @@ export function stitch(frames) {
     if (vs.length > 1 && !row.warn.includes('화면마다 다르게 읽힘')) row.warn.push('화면마다 다르게 읽힘');
     rows.push(row);
   }
-  return { rows, total: best.U + eRows.length, gaps, consistent: best.conflicts === 0, conflicts: best.conflicts, equippedSets: eqSets.size };
+  return { rows, sets: [...eqSets.values()], rest: rows.slice(eRows.length), total: best.U + eRows.length, gaps, consistent: best.conflicts === 0, conflicts: best.conflicts, equippedSets: eqSets.size };
 }

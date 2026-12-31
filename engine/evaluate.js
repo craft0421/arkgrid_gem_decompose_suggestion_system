@@ -1,16 +1,16 @@
-// 젬 분해 판정 파이프라인 (PLAN.md 3-2, 3-3) — 딜러 기준
+// 젬 분해 판정 파이프라인 (PLAN.md 3-2, 3-3) — 딜러·서폿
 //  1단계 지배 필터 → 2단계 현재 최적 배치 → 3단계 미래 젬 몬테카를로
 //  prepare → runMonteCarlo(여러 워커로 나눠 돌릴 수 있음) → finalize
-import { FAMILIES, TYPES_BY_FAMILY } from './data.js';
-import { makeCore, placementMultiplier } from './cp.js';
-import { makeGem, gemLabel } from './gem.js';
+import { FAMILIES, TYPES_BY_FAMILY, ROLES } from './data.js';
+import { makeCore, placementMultiplier, effectWeights } from './cp.js';
+import { makeGem, gemLabel, effectValue } from './gem.js';
 import { dominatorCounts } from './dominance.js';
 import { bestArrangement } from './arrange.js';
 import { getPolicy, simulateGem } from './processing.js';
 import { makeRng } from './rng.js';
 
 export const DEFAULT_SETTINGS = {
-  role: '딜러',             // '딜러' | '서폿' (서폿은 E3 계수 확정 전까지 미지원)
+  role: '딜러',             // '딜러' | '서폿'
   k: 10,                    // 확보할 공간 (추천 개수)
   N: 30,                    // 앞으로 깎을 젬 수
   iterations: 200,          // 몬테카를로 반복 수
@@ -24,15 +24,16 @@ export const DEFAULT_SETTINGS = {
 
 const SLOTS_PER_CORE = 4;
 const NEW_GEM_BIAS = 1e-9; // 동점이면 보유 젬을 우선 사용
+const WEIGHT_ROUNDS = 4;   // 효과 가중치(현재 레벨 합 기준)를 다시 맞추는 최대 횟수
 
 /** 1·2단계. withDelta=false면 현재 사용 젬의 기여도 계산을 건너뜀 (워커용) */
 export function prepare(input, { withDelta = true } = {}) {
   const s = { ...DEFAULT_SETTINGS, ...(input.settings || {}) };
-  if (s.role !== '딜러') throw new Error(`역할 '${s.role}'은 아직 지원하지 않음 (서포터 계수 측정 후 추가 예정)`);
+  if (!ROLES[s.role]) throw new Error(`역할 오류: ${s.role} (딜러 또는 서폿)`);
   const warnings = [];
-  const cores = input.cores.map((c) => makeCore(c));
+  const cores = input.cores.map((c) => makeCore(c, s.role));
   for (const c of cores) warnings.push(...c.warnings);
-  const gems = input.gems.map((g, i) => makeGem({ ...g, source: 'held' }, i));
+  const gems = input.gems.map((g, i) => makeGem({ ...g, source: 'held' }, i, s.role));
 
   const byFam = {};
   for (const f of FAMILIES) {
@@ -43,12 +44,53 @@ export function prepare(input, { withDelta = true } = {}) {
     if (byFam[f].cores.length > 3) throw new Error(`${f} 코어는 최대 3개`);
   }
 
+  // 같은 효과(와 딜러의 '공격'·'안정적인 공격' 코어)는 더해지므로 효과 1%의 가치가 현재 합에 따라 달라진다.
+  // 배치 → 가중치 → 배치를 반복해 전투력이 가장 높은 배치와 그때의 가중치를 쓴다.
+  let best = null, weights = null;
+  for (let r = 0; r < WEIGHT_ROUNDS; r++) {
+    const a = arrangeNow(gems, cores, byFam, weights, s.dominanceMode);
+    if (!best || a.multNow >= best.multNow - 1e-12) best = a;
+    const next = effectWeights(a.placement);
+    if (weights && Object.keys(next).every((e) => Math.abs(next[e] - weights[e]) < 1e-9)) break;
+    weights = next;
+  }
+  applyWeights(gems, cores, best.weights);
+  const { domCount, safe, placement, usedNow, famArr, multNow } = best;
+
+  // 가공 정책표 미리 계산 (병렬 실행 시 워커에 그대로 넘김)
+  for (const t of [...TYPES_BY_FAMILY.질서, ...TYPES_BY_FAMILY.혼돈]) getPolicy(t, { A: s.utilityA, role: s.role });
+
+  // 현재 사용 젬의 기여도: 그 젬 없이 다시 최적 배치했을 때의 전투력 손실(%)
+  const delta = new Array(gems.length).fill(0);
+  if (withDelta) {
+    for (const f of FAMILIES) {
+      const { cores: fc, idx } = byFam[f];
+      const others = placement.filter((p) => p.core.family !== f);
+      for (const gi of famArr[f].flat()) {
+        const candIdx = idx.filter((i) => !safe[i] && i !== gi);
+        const arr = bestArrangement(fc, candIdx.map((i) => gems[i]));
+        const pl = others.concat(fc.map((core, k) => ({ core, gems: arr.assign[k].map((j) => gems[candIdx[j]]) })));
+        delta[gi] = 100 * (multNow / placementMultiplier(pl) - 1);
+      }
+    }
+  }
+  return { s, warnings, cores, gems, byFam, domCount, safe, placement, usedNow, multNow, delta, weights: best.weights };
+}
+
+function applyWeights(gems, cores, weights) {
+  for (const g of gems) g.eff = effectValue(g.effects, g.role, weights);
+  for (const c of cores) c.setWeights(weights);
+}
+
+/** 주어진 효과 가중치로 1단계(지배 필터)와 2단계(현재 최적 배치) */
+function arrangeNow(gems, cores, byFam, weights, dominanceMode) {
+  applyWeights(gems, cores, weights);
   // ---- 1단계: 지배 필터 ----
   const domCount = new Array(gems.length).fill(0);
   const safe = new Array(gems.length).fill(false);
   for (const f of FAMILIES) {
     const { cores: fc, idx } = byFam[f];
-    const cnt = dominatorCounts(idx.map((i) => gems[i]), s.dominanceMode);
+    const cnt = dominatorCounts(idx.map((i) => gems[i]), dominanceMode);
     const limit = fc.length * SLOTS_PER_CORE;
     idx.forEach((gi, j) => {
       domCount[gi] = cnt[j];
@@ -71,26 +113,7 @@ export function prepare(input, { withDelta = true } = {}) {
       placement.push({ core, gems: gi.map((i) => gems[i]), gemIdx: gi });
     });
   }
-  const multNow = placementMultiplier(placement);
-
-  // 가공 정책표 미리 계산 (병렬 실행 시 워커에 그대로 넘김)
-  for (const t of [...TYPES_BY_FAMILY.질서, ...TYPES_BY_FAMILY.혼돈]) getPolicy(t, { A: s.utilityA });
-
-  // 현재 사용 젬의 기여도: 그 젬 없이 다시 최적 배치했을 때의 전투력 손실(%)
-  const delta = new Array(gems.length).fill(0);
-  if (withDelta) {
-    for (const f of FAMILIES) {
-      const { cores: fc, idx } = byFam[f];
-      const others = placement.filter((p) => p.core.family !== f);
-      for (const gi of famArr[f].flat()) {
-        const candIdx = idx.filter((i) => !safe[i] && i !== gi);
-        const arr = bestArrangement(fc, candIdx.map((i) => gems[i]));
-        const pl = others.concat(fc.map((core, k) => ({ core, gems: arr.assign[k].map((j) => gems[candIdx[j]]) })));
-        delta[gi] = 100 * (multNow / placementMultiplier(pl) - 1);
-      }
-    }
-  }
-  return { s, warnings, cores, gems, byFam, domCount, safe, placement, usedNow, multNow, delta };
+  return { weights, domCount, safe, placement, usedNow, famArr, multNow: placementMultiplier(placement) };
 }
 
 export const BATCH_SIZE = 2;
@@ -124,7 +147,7 @@ export function runBatch(ctx, b, iterations) {
     for (const [g, w] of grades) { if ((r -= w) < 0) return g; }
     return grades[grades.length - 1][0];
   };
-  const policyOpts = { A: s.utilityA };
+  const policyOpts = { A: s.utilityA, role: s.role };
   const simFams = FAMILIES.filter((f) => byFam[f].cores.length);
   const heldIdx = {};
   for (const f of simFams) heldIdx[f] = byFam[f].idx.filter((i) => !safe[i]);
@@ -135,7 +158,7 @@ export function runBatch(ctx, b, iterations) {
       const f = rng() < s.orderShare ? '질서' : '혼돈';
       const t = TYPES_BY_FAMILY[f][(rng() * 3) | 0];
       const g = simulateGem(t, pickGrade(), rng, getPolicy(t, policyOpts));
-      fresh[f].push(makeGem({ ...g, source: 'new' }, `n${it}_${n}`));
+      fresh[f].push(makeGem({ ...g, source: 'new' }, `n${it}_${n}`, s.role, ctx.weights));
     }
     for (const f of simFams) {
       const hi = heldIdx[f];
