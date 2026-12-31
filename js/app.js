@@ -307,20 +307,19 @@ const capture = createCapture({
 });
 
 // ---- 3. 계산 ----
-const nIn = $('n-in'), fxIn = $('fx-in'), kIn = $('k-in'), itIn = $('it-in');
+const nIn = $('n-in'), kIn = $('k-in'), itIn = $('it-in');
 function renderSettings() {
   prewarmPolicies(state.settings.role).catch(() => {}); // 가공 정책표를 미리 만들어 둠 (실패하면 계산할 때 다시)
-  nIn.value = state.settings.N; fxIn.value = state.settings.fixedN ?? 0; kIn.value = state.settings.k; itIn.value = String(state.settings.iterations);
+  nIn.value = state.settings.N; kIn.value = state.settings.k; itIn.value = String(state.settings.iterations);
   document.querySelectorAll('#seg-g button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.g === state.grade)));
   document.querySelectorAll('#seg-role button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.r === state.settings.role)));
 }
 document.querySelectorAll('#seg-role button').forEach((b) => b.addEventListener('click', () => { state.settings.role = b.dataset.r; renderSettings(); changed(); }));
 document.querySelectorAll('#seg-g button').forEach((b) => b.addEventListener('click', () => { state.grade = b.dataset.g; renderSettings(); changed(); }));
-for (const [el, key, lo, hi] of [[nIn, 'N', 1, 300], [fxIn, 'fixedN', 0, 300], [kIn, 'k', 1, 100]]) {
+for (const [el, key, lo, hi] of [[nIn, 'N', 1, 300], [kIn, 'k', 1, 100]]) {
   el.addEventListener('change', () => {
     const v = Math.round(Number(el.value));
     if (Number.isFinite(v) && v >= lo && v <= hi) state.settings[key] = v;
-    if ((state.settings.fixedN ?? 0) > state.settings.N) state.settings.fixedN = state.settings.N; // 고정형은 전체 수를 넘을 수 없음
     renderSettings(); changed();
   });
 }
@@ -329,7 +328,7 @@ itIn.addEventListener('change', () => { state.settings.iterations = Number(itIn.
 function engineInput() {
   const input = toEngineInput(state);
   input.settings.gradeDist = { [state.grade]: 1 };
-  if (!input.settings.fixedN) delete input.settings.fixedN; // 0이면 예전 계산과 같은 입력
+  delete input.settings.fixedN; // 예전에 저장된 '그중 고정형' 개수는 쓰지 않음 (지금은 등급에서 고름)
   return input;
 }
 const inputKey = () => JSON.stringify(engineInput());
@@ -367,7 +366,7 @@ async function run() {
       signal: controller.signal,
       onProgress: (d, t) => { $('pbar').style.width = `${(d / t) * 100}%`; $('ptext').textContent = `시뮬레이션 ${d}/${t}`; },
     });
-    const meta = { role: input.settings.role, grade: state.grade, N: state.settings.N, fixedN: state.settings.fixedN ?? 0, iterations: state.settings.iterations, seconds: (performance.now() - t0) / 1000 };
+    const meta = { role: input.settings.role, grade: state.grade, N: state.settings.N, iterations: state.settings.iterations, seconds: (performance.now() - t0) / 1000 };
     state.prev = state.last;
     state.last = { result, meta, key, sig: state.gems.map((g) => [g.id, gemSig(g)]) };
     persist();

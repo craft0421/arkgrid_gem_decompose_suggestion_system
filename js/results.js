@@ -4,14 +4,14 @@ import { EFFECT_LABEL } from './model.js';
 const CAT = { '유지': 'keep', '보류': 'hold', '분해 권장': 'rec', '분해 안전': 'safe', '잠금': 'lock' };
 const CAT_ORDER = ['분해 안전', '분해 권장', '보류', '유지', '잠금'];
 // 화면에 보이는 판정 이름 (엔진 내부 이름 → 사용자가 정한 이름, docs/TERMS.md A). 내부 이름은 바꾸지 않음
-export const CAT_LABEL = { '분해 안전': '분해 추천', '분해 권장': '분해 권장', '보류': '보류', '유지': '분해 x', '잠금': '잠금' };
+export const CAT_LABEL = { '분해 안전': '분해 추천', '분해 권장': '분해 권장', '보류': '보류', '유지': '분해 미권장', '잠금': '잠금' };
 const L = (c) => CAT_LABEL[c] ?? c;
 const PAGE = 40;
 // 화면에 보이는 확률은 보수적 값(95% 상한, engine upperBound95). 예전 저장 결과에는 없어서 그때는 단순 비율
 const pv = (g) => g.pHigh ?? g.pUse;
 const pct = (x) => (x * 100).toFixed(1) + '%';
 const effStr = (eff) => Object.entries(eff).map(([k, v]) => `${EFFECT_LABEL[k] || k} ${v}`).join(' · ');
-const runLabel = (m) => `${m.role ?? '딜러'} · ${m.grade} · ${m.N}개${m.fixedN ? `(고정형 ${m.fixedN})` : ''} · ${m.iterations}회`;
+const runLabel = (m) => `${m.role ?? '딜러'} · ${m.grade} · ${m.N}개 · ${m.iterations}회`;
 
 export function createResults(els, { onEdit }) {
   const view = { cats: new Set(CAT_ORDER), sort: { key: 'p', dir: 1 }, showAll: false, onlyChanged: false };
@@ -68,7 +68,7 @@ export function createResults(els, { onEdit }) {
   function renderChips() {
     const gs = cur.result.gems;
     els.fchips.innerHTML = CAT_ORDER.filter((c) => c !== '잠금' || gs.some((g) => g.category === '잠금')).map((c) =>
-      `<button class="fchip" data-c="${c}" aria-pressed="${view.cats.has(c)}"><span class="sw ${CAT[c]}"></span>${L(c)}<span class="n">${gs.filter((g) => g.category === c).length}개</span></button>`).join('');
+      `<button class="fchip" data-c="${c}" aria-pressed="${view.cats.has(c)}"><span class="sw ${CAT[c]}"></span>${L(c)}<span class="n">${gs.filter((g) => g.category === c).length}</span></button>`).join('');
   }
   els.fchips.addEventListener('click', (e) => {
     const b = e.target.closest('.fchip'); if (!b) return;

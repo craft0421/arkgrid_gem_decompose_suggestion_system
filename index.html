@@ -24,7 +24,7 @@ try { var t = localStorage.getItem('arkgrid-helper-v1-theme'); if (t === 'light'
         <h3>계산 가정</h3>
         <ul>
           <li><b>아크 그리드 프리셋은 1개만 고려합니다.</b> 다른 프리셋에서 쓰는 젬(게임에서 노란 투구 표시)은 자동으로 잠겨 판정에서 빠집니다. 필요 없으면 <b>잠금</b> 체크를 푸세요.</li>
-          <li><b>앞으로 깎을 젬은 기본값으로 영웅 젬</b>(가공 9회, 다른 항목 보기 2회)입니다. 희귀·고급으로 바꿀 수 있습니다.</li>
+          <li><b>앞으로 깎을 젬은 기본값으로 영웅 젬</b>(가공 9회, 다른 항목 보기 2회)입니다. 고정형 영웅·희귀·고급으로 바꿀 수 있습니다.</li>
           <li>새 젬은 질서·혼돈 반반이고, 타입 3가지와 처음 효과 조합 6가지가 같은 확률로 나옵니다. <b>고정형 영웅 젬</b>은 처음 효과 2개를 역할에 맞는 것으로 시작합니다. 가공은 젬 가치의 기대값이 가장 높아지게 진행한다고 봅니다. 골드 비용은 따지지 않습니다.</li>
           <li>전투력은 <b>2부 이후(2026년 12월 측정)</b> 기준입니다. 딜러와 서폿을 따로 계산합니다.</li>
         </ul>
@@ -96,6 +96,7 @@ try { var t = localStorage.getItem('arkgrid-helper-v1-theme'); if (t === 'light'
             <summary>잘 안 될 때</summary>
             <dl>
               <dt>화면 공유가 안 됩니다</dt><dd>PC의 크롬이나 엣지에서 열어 주세요. 휴대폰이나 일부 브라우저는 화면 공유를 지원하지 않습니다. 스크린샷을 찍어 <b>캡처 파일 넣기</b>로 넣어도 됩니다.</dd>
+              <dt>공유할 창 목록에 게임이 없습니다</dt><dd>크롬은 응답이 늦은 창을 목록에서 잠깐 빼는데, 뒤로 간 게임은 프레임이 낮아져 자주 빠집니다. 목록은 1초마다 새로 만들어지니 <b>몇 초 기다리면</b> 나타납니다. 계속 안 보이면 게임이 최소화되어 있지 않은지 확인하고, 게임 설정에서 비활성화 시 프레임을 올려 보세요.</dd>
               <dt>젬이 인식되지 않습니다</dt><dd><b>공유 화면 보기</b>로 파란 상자(기준 위치)와 초록 상자(읽은 줄)가 젬 목록에 맞는지 보세요. 어긋나면 해상도를 1920×1080, 화면을 창 모드로 바꾸고 21:9 강제 설정을 끄세요.</dd>
               <dt>노란 줄(확인 필요)이 많습니다</dt><dd>해상도가 낮으면 글자가 작아 자주 생깁니다. 1920×1080 이상을 권장합니다. 표시가 너무 많거나 적으면 <b>허용 오차</b>를 조절하세요. 값은 표에서 바로 고칠 수 있습니다.</dd>
               <dt>개수가 모자랍니다</dt><dd>스크롤을 한 번에 많이 내리면 줄을 놓칩니다. 아래 <b>읽은 위치</b> 막대의 빈 곳(몇 번째 줄인지 표시)으로 다시 스크롤해 보여 주면 채워집니다.</dd>
@@ -145,10 +146,9 @@ try { var t = localStorage.getItem('arkgrid-helper-v1-theme'); if (t === 'light'
           </div>
         </div>
         <div class="ctl"><span class="ctl-label">앞으로 깎을 젬 등급</span>
-          <div class="seg" id="seg-g"><button data-g="영웅">영웅</button><button data-g="희귀">희귀</button><button data-g="고급">고급</button></div>
+          <div class="seg" id="seg-g"><button data-g="고정형 영웅" title="고정형 영웅 젬 선택 상자에서 얻는 젬. 처음 효과 2개가 역할에 맞는 효과로 정해져 나옵니다">고정형 영웅</button><button data-g="영웅">영웅</button><button data-g="희귀">희귀</button><button data-g="고급">고급</button></div>
         </div>
         <div class="ctl"><label class="ctl-label" for="n-in">앞으로 깎을 젬 수</label><input class="nin" id="n-in" type="number" min="1" max="300" step="1" inputmode="numeric"></div>
-        <div class="ctl"><label class="ctl-label" for="fx-in">그중 고정형 영웅 젬</label><input class="nin" id="fx-in" type="number" min="0" max="300" step="1" inputmode="numeric" title="고정형 영웅 젬 선택 상자에서 얻는 젬. 처음 효과 2개가 역할에 맞는 효과로 정해져 나옵니다"></div>
         <div class="ctl"><label class="ctl-label" for="k-in">비울 칸 수</label><input class="nin" id="k-in" type="number" min="1" max="100" step="1" inputmode="numeric"></div>
         <div class="ctl"><label class="ctl-label" for="it-in">시뮬레이션</label>
           <select class="sel" id="it-in"><option value="100">100회 (빠름)</option><option value="200">200회</option><option value="400">400회 (정밀)</option></select>

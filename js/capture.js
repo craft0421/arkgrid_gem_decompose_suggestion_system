@@ -31,6 +31,7 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
   let merged = {};       // 계열별 mergeScan 결과 (캐릭터를 불러온 경우)
   let restartArmed = false; // 고친 내용이 있을 때 '한 번 더 누르세요' 상태
   let notesHtml = [], surface = null; // 작은 창에도 보여 줄 안내, 공유한 대상(monitor | window | browser)
+  let starting = false;  // 공유 대상을 고르는 중 (버튼을 여러 번 눌러도 한 번만)
   let pendingKey = null; // 직전 캡처의 인식 내용 (같아야 받아들임)
 
   // ---- 인식 Worker ----
@@ -239,6 +240,7 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
 
   // ---- 화면 공유 ----
   async function startShare() {
+    if (starting || stream) return;
     if (!navigator.mediaDevices?.getDisplayMedia) { setStatus('<span class="err">이 브라우저는 화면 공유를 지원하지 않습니다. PC의 크롬·엣지를 쓰거나 캡처 파일 넣기를 쓰세요.</span>'); return; }
     if (edited && !restartArmed) {
       restartArmed = true;
@@ -246,15 +248,16 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
       pip.update(pipState());
       return;
     }
-    restartArmed = false;
+    restartArmed = false; starting = true;
     try {
-      const asked = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
-      if (els.pip.checked) pip.open(pipState()); // 클릭 직후에만 열 수 있어 공유 대상을 고르기 전에 같이 엶
-      stream = await asked;
+      // 작은 창은 클릭 직후에만 열 수 있어 공유 대상을 고르기 전에 엶. 반드시 다 열린 뒤에 공유를 요청할 것:
+      // 크롬은 작은 창이 앞에 있으면 선택 창을 거기에 붙이는데, 둘을 동시에 열면 선택 창이 뜨자마자 닫혀 취소로 끝난다 (docs/SCREEN_RECOGNITION.md 9절)
+      if (els.pip.checked) await pip.open(pipState());
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'window', frameRate: 15 }, audio: false }); // 선택 창이 '창' 탭부터 열림
     } catch (err) {
       stream = null; pip.close();
-      setStatus(err.name === 'NotAllowedError' ? '화면 공유를 취소했습니다.' : `<span class="err">화면 공유 실패: ${err.message}</span>`); return;
-    }
+      setStatus(err.name === 'NotAllowedError' ? '화면 공유를 취소했습니다. 목록에 게임 창이 없었다면 다시 시작한 뒤 몇 초 기다려 보세요(아래 <b>잘 안 될 때</b> 참고).' : `<span class="err">화면 공유 실패: ${err.message}</span>`); return;
+    } finally { starting = false; }
     video = document.createElement('video');
     video.srcObject = stream; video.muted = true; video.playsInline = true; await video.play();
     surface = stream.getVideoTracks()[0].getSettings().displaySurface ?? null;

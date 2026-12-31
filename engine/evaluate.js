@@ -6,7 +6,7 @@ import { makeCore, placementMultiplier, effectWeights } from './cp.js';
 import { makeGem, gemLabel, effectValue } from './gem.js';
 import { dominatorCounts } from './dominance.js';
 import { bestArrangement } from './arrange.js';
-import { getPolicy, simulateGem, FIXED_GRADE } from './processing.js';
+import { getPolicy, simulateGem } from './processing.js';
 import { makeRng } from './rng.js';
 
 export const DEFAULT_SETTINGS = {
@@ -15,8 +15,7 @@ export const DEFAULT_SETTINGS = {
   N: 30,                    // 앞으로 깎을 젬 수
   iterations: 200,          // 몬테카를로 반복 수
   orderShare: 0.5,          // 미래 젬 중 질서 비율 (나머지 혼돈)
-  gradeDist: { 영웅: 1 },   // 미래 젬 가공 등급 분포
-  fixedN: 0,                // N개 중 고정형 영웅 젬(처음 효과 2개가 역할에 맞게 고정) 개수. 나머지는 gradeDist
+  gradeDist: { 영웅: 1 },   // 미래 젬 가공 등급 분포 (고정형 영웅 | 영웅 | 희귀 | 고급)
   utilityA: 0.3,            // 가공 정책 목표값 u의 효율·포인트 가중치 (processing.makeUtility)
   useThreshold: 0.03,       // 쓰일 확률의 95% 상한(보수적 값)이 이 값 미만이면 '분해 권장' (100회 중 0번, 200회 중 1번 이하, 400회 중 5번 이하)
   dominanceMode: 'scalar',  // 'scalar' | 'vector'
@@ -163,7 +162,7 @@ export function runBatch(ctx, b, iterations) {
     for (let n = 0; n < s.N; n++) {
       const f = rng() < s.orderShare ? '질서' : '혼돈';
       const t = TYPES_BY_FAMILY[f][(rng() * 3) | 0];
-      const g = simulateGem(t, n < s.fixedN ? FIXED_GRADE : pickGrade(), rng, getPolicy(t, policyOpts));
+      const g = simulateGem(t, pickGrade(), rng, getPolicy(t, policyOpts));
       fresh[f].push(makeGem({ ...g, source: 'new' }, `n${it}_${n}`, s.role, ctx.weights));
     }
     for (const f of simFams) {
