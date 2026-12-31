@@ -27,7 +27,8 @@ const state = {
   gems: saved?.gems ?? [],
   // 기본값: 당장 깎을 젬 5개, 비울 칸 5개. 예전 기본값(30/10)으로 저장된 설정은 한 번 새 기본값으로 바꿈(v:2)
   settings: { iterations: 200, seed: 12345, role: '딜러', ...(saved?.settings ?? {}), ...(saved?.settings?.v === 2 ? {} : { N: 5, k: 5 }), v: 2 },
-  grade: saved?.grade ?? '영웅',
+  // 기본값은 맨 앞의 '고정형 영웅'. 예전 기본값(영웅)으로 저장된 설정은 한 번만 새 기본값으로 바꿈(gradeV)
+  grade: saved?.gradeV !== 1 && (saved?.grade ?? '영웅') === '영웅' ? '고정형 영웅' : saved.grade,
   famFilter: 'all',
   last: saved?.last ?? null,   // { result, meta, sig:[[id,서명]...], key }
   prev: saved?.prev ?? null,
@@ -39,7 +40,7 @@ const state = {
 const curChar = () => state.chars.find((c) => c.id === state.charId) ?? null;
 /** 지금 화면의 내용을 불러온 캐릭터 항목에 넣어 둠 (캐릭터를 바꿔도 젬 목록이 남게) */
 function stash() { const c = curChar(); if (c) Object.assign(c, { cores: state.cores, weapon: state.weapon, gems: state.gems, role: state.settings.role }); }
-const persist = () => { stash(); store.save({ calc: CALC_VERSION, charV: CHAR_VERSION, chars: state.chars, charId: state.charId, cores: state.cores, weapon: state.weapon, gems: state.gems, settings: state.settings, grade: state.grade, last: state.last, prev: state.prev, example: state.example }); };
+const persist = () => { stash(); store.save({ calc: CALC_VERSION, charV: CHAR_VERSION, chars: state.chars, charId: state.charId, cores: state.cores, weapon: state.weapon, gems: state.gems, settings: state.settings, grade: state.grade, gradeV: 1, last: state.last, prev: state.prev, example: state.example }); };
 
 let toastTimer;
 function toast(msg) {

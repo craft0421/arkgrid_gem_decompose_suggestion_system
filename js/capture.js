@@ -105,6 +105,9 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
     els.total.innerHTML = `인식한 젬 <b class="num">${review.length}</b> / 100 <span class="sub">(질서 ${n('질서')}개, 혼돈 ${n('혼돈')}개)</span>`;
     const warns = review.filter((g) => g.check).length;
     const notes = [];
+    // 1단계를 건너뛰면 다른 코어의 장착 젬이 빠져 개수가 모자라므로 맨 위에 눈에 띄게 알림
+    if (!getChar()) notes.push('<span class="need"><b>1단계(캐릭터 불러오기)를 완료해야 보유 젬과 계산이 정상적으로 측정됩니다.</b><br>지금은 다른 코어에 장착한 젬이 빠져서 실제보다 적게 인식됩니다.</span>');
+    else if (review.length && sum && !Object.keys(merged).length) notes.push('<span class="need"><b>장착 젬이 아직 빠져 있습니다.</b><br>표에서 고친 내용을 지키려고 그대로 두었습니다. <b>초기화</b>한 뒤 다시 읽으면 채워집니다.</span>');
     if (warns) notes.push(`<span class="err">확인이 필요한 줄 ${warns}개</span>(노란 줄) — 틀린 값은 표에서 고치세요`);
     if (sum) for (const f of ['질서', '혼돈']) {
       const s = sum[f]; if (!s) continue;
@@ -115,10 +118,9 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
       if (s.gaps.length) notes.push(`<span class="err">${f}: 못 읽은 줄 ${s.gaps.reduce((a, g) => a + g.missing, 0)}개 (${s.gaps.map((g) => (g.from === g.to ? `${g.from}` : `${g.from}~${g.to}`)).join(', ')}번째) — 그 위치로 스크롤해 잠깐 멈추면 채워집니다</span>`);
       if (!s.consistent) notes.push(`<span class="err">${f}: 같은 위치가 화면마다 다르게 읽힌 곳이 있습니다 — 노란 줄을 확인하세요</span>`);
     }
-    if (sum && Object.keys(sum).length && !Object.keys(merged).length) notes.push('<span class="err">1단계에서 캐릭터를 불러오면 나머지 장착 젬을 채우고 다른 프리셋 젬을 잠급니다</span>');
     const locked = review.filter((g) => g.other && g.locked).length;
     if (locked) notes.push(`다른 프리셋 젬 ${locked}개를 잠갔습니다${stream ? '' : ' <button class="btn small" data-act="unlock">모두 풀기</button>'}`);
-    els.notes.innerHTML = notes.join('<br>');
+    els.notes.innerHTML = notes.map((n) => `<span class="note">${n}</span>`).join('');
     notesHtml = notes;
     pip.update(pipState());
     renderCover();
@@ -339,8 +341,8 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
   /** 캐릭터를 (다시) 불러온 뒤 장착 젬을 새로 맞춤. switched면 다른 캐릭터이므로 인식 결과를 비움 */
   function characterChanged(switched) {
     if (switched && frames.length) { clear(); setStatus('캐릭터를 바꿔서 인식 결과를 비웠습니다.'); return; }
-    if (!frames.length) return;
-    if (edited) { setStatus('캐릭터 정보를 바꿨습니다. 표에서 고친 내용을 지키려고 인식한 목록은 그대로 두었습니다.'); return; }
+    if (!frames.length) { renderCounts(); return; }
+    if (edited) { renderCounts(); setStatus('캐릭터 정보를 바꿨습니다. 표에서 고친 내용을 지키려고 인식한 목록은 그대로 두었습니다.'); return; }
     rebuild();
   }
   els.start.addEventListener('click', startShare);

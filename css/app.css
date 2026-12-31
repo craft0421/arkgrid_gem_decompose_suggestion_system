@@ -92,7 +92,7 @@ header { display: grid; gap: 8px; }
 .core .sel { width: 100%; }
 .core .meta { font-size: 0.78rem; color: var(--fg-3); }
 .charbox { display: grid; gap: 12px; }
-.char-cur { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px; }
+.char-cur { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; border-top: 1px solid var(--line); padding-top: 12px; }
 .char-cur p { margin: 0; font-size: 0.9rem; color: var(--fg-2); }
 .char-cur b { color: var(--fg); }
 .char-recent { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -233,6 +233,9 @@ tr.chk td { background: var(--warn-bg); }
 .rec-empty { color: var(--fg-3); font-size: 0.88rem; text-align: center; padding: 28px 0; margin: 0; }
 .rec-notes { font-size: 0.84rem; color: var(--fg-2); margin: 0; }
 .rec-notes:empty { display: none; }
+.rec-notes .note { display: block; }
+.need { display: block; font-size: 0.92rem; line-height: 1.5; color: var(--fg); border: 1px solid var(--danger); border-left-width: 5px; border-radius: 8px; padding: 8px 12px; margin-bottom: 6px; background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.need > b:first-child { color: var(--danger); }
 /* 게임 위에 띄우는 작은 창 (js/pip.js) */
 .pip-body { margin: 0; padding: 12px; background: var(--bg); color: var(--fg); font-size: 14px; }
 #pip { display: grid; gap: 10px; }
