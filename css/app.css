@@ -151,7 +151,7 @@ tr.chk td { background: var(--warn-bg); }
 /* 결과 */
 .fchips { display: flex; flex-wrap: wrap; gap: 8px; }
 .fchip { font: inherit; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg-2); cursor: pointer; }
-.fchip .n { font-family: var(--font-num); color: var(--fg); font-weight: 500; }
+.fchip .n { font-size: 0.78rem; color: var(--fg-2); font-weight: 500; background: var(--grid); border-radius: 999px; padding: 1px 8px; margin: 0 -4px 0 3px; }
 .fchip[aria-pressed="false"] { opacity: 0.45; }
 .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
 .sw.keep { background: var(--keep); } .sw.hold { background: var(--hold); } .sw.rec { background: var(--rec); } .sw.safe { background: var(--safe); } .sw.lock { background: transparent; border: 1.5px solid var(--fg-3); }
@@ -233,6 +233,24 @@ tr.chk td { background: var(--warn-bg); }
 .rec-empty { color: var(--fg-3); font-size: 0.88rem; text-align: center; padding: 28px 0; margin: 0; }
 .rec-notes { font-size: 0.84rem; color: var(--fg-2); margin: 0; }
 .rec-notes:empty { display: none; }
+/* 게임 위에 띄우는 작은 창 (js/pip.js) */
+.pip-body { margin: 0; padding: 12px; background: var(--bg); color: var(--fg); font-size: 14px; }
+#pip { display: grid; gap: 10px; }
+#pip h3 { margin: 0; font-size: 0.8rem; color: var(--fg-3); font-weight: 500; }
+.pip-top { display: flex; align-items: center; gap: 10px; }
+.pip-top .btn { flex: none; }
+.pip-msg { font-size: 0.82rem; color: var(--fg-2); }
+.pip-fams { display: grid; gap: 6px; }
+.pip-fam { display: grid; grid-template-columns: auto 3.2em 1fr auto; align-items: center; gap: 8px; }
+.pip-sub { font-size: 0.78rem; color: var(--fg-2); min-width: 6em; text-align: right; }
+.pip-fam .cover-bar i.none { position: absolute; inset: 0; background: var(--safe); }
+.pip-notes { font-size: 0.8rem; color: var(--fg-2); display: grid; gap: 4px; }
+.pip-notes p { margin: 0; }
+.pip-rows { list-style: none; margin: 0; padding: 0; font-size: 0.8rem; }
+.pip-rows li { display: flex; gap: 10px; align-items: baseline; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.pip-rows li.chk { background: var(--warn-bg); color: var(--warn-fg); }
+.pip-rows .num { min-width: 3em; font-weight: 600; }
+.pip-rows i { margin-left: auto; font-style: normal; font-size: 0.72rem; color: var(--fg-3); }
 .rec-foot { display: grid; gap: 8px; justify-items: center; border-top: 1px solid var(--line); padding-top: 10px; }
 .rec-total { font-size: 0.92rem; color: var(--fg); text-align: center; }
 .rec-total .sub { color: var(--fg-3); }

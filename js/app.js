@@ -1,5 +1,5 @@
 // 사이트 본체: 상태 보관(브라우저 저장), 코어 설정, 젬 편집, 계산 실행, 결과 표시
-import { evaluateInBrowser } from '../../engine/browser/run.js';
+import { evaluateInBrowser, prewarmPolicies } from '../../engine/browser/run.js';
 import {
   GEM_TYPES, CHAOS_CORES, CORE_GRADES, defaultCores, defaultWeapon, blankGem, fromEngineGem,
   validateGem, toEngineInput, CALC_VERSION, coresFromApi, gemsFromApi, mergeCharacter, reuseIds, gemKey,
@@ -289,7 +289,7 @@ const capture = createCapture({
   start: $('rec-start'), stop: $('rec-stop'), files: $('rec-files'), status: $('rec-status'), tol: $('rec-tol'),
   viewBtn: $('rec-view-btn'), view: $('rec-view'), canvas: $('rec-canvas'), viewNote: $('rec-view-note'),
   tabs: $('rec-tabs'), cover: $('rec-cover'), table: $('rec-table'), empty: $('rec-empty'), notes: $('rec-notes'), total: $('rec-total'),
-  apply: $('rec-apply'), reset: $('rec-reset'),
+  apply: $('rec-apply'), reset: $('rec-reset'), pip: $('rec-pip'), pipLabel: $('rec-pip-label'),
 }, {
   getChar: () => { const c = curChar(); return c && { api: gemsFromApi(c.api), unlocked: new Set(c.unlocked) }; },
   onLock: rememberLock,
@@ -307,19 +307,21 @@ const capture = createCapture({
 });
 
 // ---- 3. 계산 ----
-const nIn = $('n-in'), kIn = $('k-in'), itIn = $('it-in');
+const nIn = $('n-in'), fxIn = $('fx-in'), kIn = $('k-in'), itIn = $('it-in');
 function renderSettings() {
-  nIn.value = state.settings.N; kIn.value = state.settings.k; itIn.value = String(state.settings.iterations);
+  prewarmPolicies(state.settings.role).catch(() => {}); // 가공 정책표를 미리 만들어 둠 (실패하면 계산할 때 다시)
+  nIn.value = state.settings.N; fxIn.value = state.settings.fixedN ?? 0; kIn.value = state.settings.k; itIn.value = String(state.settings.iterations);
   document.querySelectorAll('#seg-g button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.g === state.grade)));
   document.querySelectorAll('#seg-role button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.r === state.settings.role)));
 }
 document.querySelectorAll('#seg-role button').forEach((b) => b.addEventListener('click', () => { state.settings.role = b.dataset.r; renderSettings(); changed(); }));
 document.querySelectorAll('#seg-g button').forEach((b) => b.addEventListener('click', () => { state.grade = b.dataset.g; renderSettings(); changed(); }));
-for (const [el, key, lo, hi] of [[nIn, 'N', 1, 300], [kIn, 'k', 1, 100]]) {
+for (const [el, key, lo, hi] of [[nIn, 'N', 1, 300], [fxIn, 'fixedN', 0, 300], [kIn, 'k', 1, 100]]) {
   el.addEventListener('change', () => {
     const v = Math.round(Number(el.value));
-    if (Number.isFinite(v) && v >= lo && v <= hi) state.settings[key] = v; else el.value = state.settings[key];
-    changed();
+    if (Number.isFinite(v) && v >= lo && v <= hi) state.settings[key] = v;
+    if ((state.settings.fixedN ?? 0) > state.settings.N) state.settings.fixedN = state.settings.N; // 고정형은 전체 수를 넘을 수 없음
+    renderSettings(); changed();
   });
 }
 itIn.addEventListener('change', () => { state.settings.iterations = Number(itIn.value); changed(); });
@@ -327,6 +329,7 @@ itIn.addEventListener('change', () => { state.settings.iterations = Number(itIn.
 function engineInput() {
   const input = toEngineInput(state);
   input.settings.gradeDist = { [state.grade]: 1 };
+  if (!input.settings.fixedN) delete input.settings.fixedN; // 0이면 예전 계산과 같은 입력
   return input;
 }
 const inputKey = () => JSON.stringify(engineInput());
@@ -357,14 +360,14 @@ async function run() {
   const key = JSON.stringify(input);
   controller = new AbortController();
   $('run').disabled = true; $('cancel').hidden = false; document.body.classList.add('busy');
-  $('status').innerHTML = '<span class="prog"><i id="pbar"></i></span><span id="ptext">준비 중 (가공 정책 계산)</span>';
+  $('status').innerHTML = '<span class="prog"><i id="pbar"></i></span><span id="ptext">준비 중</span>';
   const t0 = performance.now();
   try {
     const result = await evaluateInBrowser(input, {
       signal: controller.signal,
       onProgress: (d, t) => { $('pbar').style.width = `${(d / t) * 100}%`; $('ptext').textContent = `시뮬레이션 ${d}/${t}`; },
     });
-    const meta = { role: input.settings.role, grade: state.grade, N: state.settings.N, iterations: state.settings.iterations, seconds: (performance.now() - t0) / 1000 };
+    const meta = { role: input.settings.role, grade: state.grade, N: state.settings.N, fixedN: state.settings.fixedN ?? 0, iterations: state.settings.iterations, seconds: (performance.now() - t0) / 1000 };
     state.prev = state.last;
     state.last = { result, meta, key, sig: state.gems.map((g) => [g.id, gemSig(g)]) };
     persist();

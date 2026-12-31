@@ -1,5 +1,5 @@
 // 브라우저·Node 공용 엔진 API (Node 전용 모듈 없음)
-export { evaluate, prepare, runMonteCarlo, runBatch, finalize, DEFAULT_SETTINGS, BATCH_SIZE } from './evaluate.js';
+export { evaluate, prepare, runMonteCarlo, runBatch, finalize, warmPolicies, DEFAULT_SETTINGS, BATCH_SIZE } from './evaluate.js';
 export { makeCore, placementMultiplier, effectMultiplier, effectWeights, weaponParams, weaponX, tierOf, chaosKind, CHAOS_KINDS } from './cp.js';
 export { makeGem, gemLabel, effectValue } from './gem.js';
 export { bestArrangement, bruteForceArrangement } from './arrange.js';

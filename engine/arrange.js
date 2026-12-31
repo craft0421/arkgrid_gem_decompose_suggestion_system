@@ -119,38 +119,87 @@ function solve(cores, gems, { bias = () => 0, prefilter = true } = {}, sig) {
   // 바로 앞 코어와 같은 코어면 목록도 같으므로 위치가 앞 코어 선택 이상인 것만 본다 (대칭 제거)
   const sameAsPrev = sig.map((s, k) => k > 0 && s === sig[k - 1]);
 
-  // 남은 코어 j의 상한: 지금 비어 있는 젬만으로 만들 수 있는 최선 (남은 코어끼리의 겹침만 무시)
-  const bestFree = (j) => {
-    const { a0, a1, a2, av, L } = lists[j];
-    for (let i = 0; i < L; i++) if (((a0[i] & u0) | (a1[i] & u1) | (a2[i] & u2)) === 0) return av[i];
-    return -Infinity;
+  // 남은 코어 j의 상한 = 지금 비어 있는 젬만으로 만들 수 있는 최선 (남은 코어끼리의 겹침만 무시) = 목록에서 처음 나오는 안 겹치는 부분집합.
+  // 계산 시간의 대부분이 이 찾기라서
+  //  - 젬 g가 들어간 부분집합의 위치를 비트로 적어 두고(has[g]) 32개씩 한 번에 봄. busy[k] = k단계까지 고른 젬들의 has를 합친 것
+  //  - 젬을 더 쓸수록 위치는 뒤로만 가므로 부모 단계에서 찾은 위치(from)부터 봄
+  //  - 목록은 가치 내림차순이라, 가치가 minV 이하로 떨어지면 지금까지의 최선을 이길 수 없으므로 멈춤 (위치 = L, 가치 -Infinity)
+  for (const l of lists) {
+    l.words = (l.L + 31) >> 5;
+    l.has = new Int32Array(n * l.words);
+    for (let i = 0; i < l.L; i++) for (let t = 0; t < 4; t++) {
+      const g = mem[l.ids[i] * 4 + t];
+      if (g >= 0) l.has[g * l.words + (i >> 5)] |= 1 << (i & 31);
+    }
+    l.busy = Array.from({ length: K }, () => new Int32Array(l.words));
+  }
+  /** 코어 j의 목록에서, k단계까지 고른 젬 + 이번에 고른 부분집합 s의 젬과 안 겹치는 첫 위치 (s = 0이면 빈 부분집합) */
+  const firstFree = (j, from, minV, k, s) => {
+    const { av, L, words, has } = lists[j], busy = lists[j].busy[k];
+    const g0 = mem[s * 4] * words, g1 = mem[s * 4 + 1] * words, g2 = mem[s * 4 + 2] * words, g3 = mem[s * 4 + 3] * words; // 없는 자리는 음수
+    let skip = -1 << (from & 31);
+    for (let w = from >> 5; w < words && av[Math.max(from, w << 5)] > minV; w++) {
+      let b = busy[w];
+      if (g0 >= 0) b |= has[g0 + w];
+      if (g1 >= 0) b |= has[g1 + w];
+      if (g2 >= 0) b |= has[g2 + w];
+      if (g3 >= 0) b |= has[g3 + w];
+      const ok = ~b & skip;
+      skip = -1;
+      if (ok) {
+        const i = (w << 5) + 31 - Math.clz32(ok & -ok);
+        return i < L && av[i] > minV ? i : L;
+      }
+    }
+    return L;
   };
-  const restFree = (fromK) => {
-    let t = 0;
-    for (let j = fromK; j < K; j++) t += bestFree(j);
-    return t;
+  /** k단계에서 부분집합 s를 고르고 k+1단계로 들어가기 전에, 뒤 코어들의 busy를 채움 */
+  const enter = (k, s) => {
+    for (let j = k + 1; j < K; j++) {
+      const { words, has, busy } = lists[j], from = busy[k], to = busy[k + 1];
+      to.set(from);
+      for (let t = 0; t < 4; t++) { const g = mem[s * 4 + t]; if (g >= 0) for (let w = 0, o = g * words; w < words; w++) to[w] |= has[o + w]; }
+    }
   };
+  const valueAt = (j, i) => (i < lists[j].L ? lists[j].av[i] : -Infinity);
+  const SLACK = 1e-14; // 멈추는 기준의 반올림 여유 (멈춘 뒤에도 원래 조건으로 다시 비교함)
 
   let bestVal = -Infinity;
   const pick = new Int32Array(K), bestPick = new Int32Array(K), pos = new Int32Array(K);
+  // first[k][j]: k단계에 들어왔을 때 코어 j(≥k)의 첫 안 겹치는 위치
+  const first = Array.from({ length: K + 1 }, () => new Int32Array(K));
   const dfs = (k, cur) => {
-    const { a0, a1, a2, av, L } = lists[k];
-    const last = k === K - 1;
-    const R = last ? 0 : restFree(k + 1); // 부모 상태 기준 상한 (s를 더 고르면 줄어들기만 함)
-    for (let i = sameAsPrev[k] ? pos[k - 1] : 0; i < L; i++) {
+    const { a0, a1, a2, av, ids, L } = lists[k];
+    const start = sameAsPrev[k] ? Math.max(pos[k - 1], first[k][k]) : first[k][k];
+    if (k === K - 1) { // 마지막 코어: 처음 가능한 것이 최선
+      const i = firstFree(k, start, bestVal + EPS - cur - SLACK, k, 0);
+      if (i < L && cur + av[i] > bestVal + EPS) { bestVal = cur + av[i]; pick[k] = ids[i]; bestPick.set(pick); }
+      return;
+    }
+    let R = 0; // 부모 상태 기준 상한 (s를 더 고르면 줄어들기만 함)
+    for (let j = k + 1; j < K; j++) R += valueAt(j, first[k][j]);
+    const next = first[k + 1];
+    for (let i = start; i < L; i++) {
       const val = cur + av[i];
       if (val + R <= bestVal + EPS) return;
       if (((a0[i] & u0) | (a1[i] & u1) | (a2[i] & u2)) !== 0) continue;
-      pick[k] = lists[k].ids[i]; pos[k] = i;
-      if (last) {
-        bestVal = val; bestPick.set(pick);
-        return; // 마지막 코어: 처음 가능한 것이 최선
+      const s = ids[i];
+      let rest = R; // 코어를 하나씩 확인하며 상한을 좁힘
+      for (let j = k + 1; j < K && val + rest > bestVal + EPS; j++) {
+        const others = rest - valueAt(j, first[k][j]);
+        next[j] = firstFree(j, first[k][j], bestVal + EPS - val - others - SLACK, k, s);
+        rest = others + valueAt(j, next[j]);
       }
-      u0 |= a0[i]; u1 |= a1[i]; u2 |= a2[i];
-      if (val + restFree(k + 1) > bestVal + EPS) dfs(k + 1, val);
-      u0 &= ~a0[i]; u1 &= ~a1[i]; u2 &= ~a2[i];
+      if (val + rest > bestVal + EPS) {
+        pick[k] = s; pos[k] = i;
+        enter(k, s);
+        u0 |= a0[i]; u1 |= a1[i]; u2 |= a2[i];
+        dfs(k + 1, val);
+        u0 &= ~a0[i]; u1 &= ~a1[i]; u2 &= ~a2[i];
+      }
     }
   };
+  for (let j = 0; j < K; j++) first[0][j] = firstFree(j, 0, -Infinity, 0, 0);
   dfs(0, 0);
 
   const assign = [];

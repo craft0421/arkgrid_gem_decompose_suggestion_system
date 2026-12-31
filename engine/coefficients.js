@@ -156,7 +156,7 @@ export default {
           "19": 2.56,
           "20": 2.79
         },
-        "note": "유물 18~20P는 코어 설명의 +0.23%씩으로 계산 (미측정)"
+        "note": "전 등급·전 구간 측정 (2026-12-31, data/measurements_part2_sweep.csv)"
       },
       "공격력형": {
         "members": [

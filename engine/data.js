@@ -58,4 +58,7 @@ export const PROCESS_GRADES = {
   고급: { attempts: 5, rerolls: 0 },
   희귀: { attempts: 7, rerolls: 1 },
   영웅: { attempts: 9, rerolls: 2 },
+  // 고정형 영웅 젬 선택 상자(2026-06~): 공격형·지원형 상자에서 타입을 고르면 처음 효과 2개가 그 역할의 효과로 정해져 나옴. 가공 중에는 보통 젬처럼 바뀔 수 있음
+  // (공식 공지 13483). 가공 횟수·다른 항목 보기는 영웅 젬과 같다고 봄
+  '고정형 영웅': { attempts: 9, rerolls: 2, fixed: true },
 };

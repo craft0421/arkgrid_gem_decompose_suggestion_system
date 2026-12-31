@@ -25,7 +25,7 @@ try { var t = localStorage.getItem('arkgrid-helper-v1-theme'); if (t === 'light'
         <ul>
           <li><b>아크 그리드 프리셋은 1개만 고려합니다.</b> 다른 프리셋에서 쓰는 젬(게임에서 노란 투구 표시)은 자동으로 잠겨 판정에서 빠집니다. 필요 없으면 <b>잠금</b> 체크를 푸세요.</li>
           <li><b>앞으로 깎을 젬은 기본값으로 영웅 젬</b>(가공 9회, 다른 항목 보기 2회)입니다. 희귀·고급으로 바꿀 수 있습니다.</li>
-          <li>새 젬은 질서·혼돈 반반, 타입은 같은 확률로 나오고, 가공은 젬 가치의 기대값이 가장 높아지게 진행한다고 봅니다. 골드 비용은 따지지 않습니다.</li>
+          <li>새 젬은 질서·혼돈 반반이고, 타입 3가지와 처음 효과 조합 6가지가 같은 확률로 나옵니다. <b>고정형 영웅 젬</b>은 처음 효과 2개를 역할에 맞는 것으로 시작합니다. 가공은 젬 가치의 기대값이 가장 높아지게 진행한다고 봅니다. 골드 비용은 따지지 않습니다.</li>
           <li>전투력은 <b>2부 이후(2026년 12월 측정)</b> 기준입니다. 딜러와 서폿을 따로 계산합니다.</li>
         </ul>
       </div>
@@ -69,6 +69,7 @@ try { var t = localStorage.getItem('arkgrid-helper-v1-theme'); if (t === 'light'
           <button class="btn primary" id="rec-start">화면 공유 시작</button>
           <button class="btn danger" id="rec-stop" hidden>공유 끝내기</button>
           <button class="btn" id="rec-view-btn" aria-pressed="false">공유 화면 보기</button>
+          <label class="check" id="rec-pip-label" title="게임 위에 떠 있는 작은 창으로 인식 현황을 보여 줍니다"><input type="checkbox" id="rec-pip" checked> 작은 창 띄우기</label>
           <label class="btn" for="rec-files">캡처 파일 넣기</label>
           <input type="file" id="rec-files" accept="image/*" multiple hidden>
           <label class="ctl-label" for="rec-tol">허용 오차</label>
@@ -84,7 +85,8 @@ try { var t = localStorage.getItem('arkgrid-helper-v1-theme'); if (t === 'light'
             <summary>사용 방법</summary>
             <ol>
               <li>게임 해상도는 <b>1920×1080 이상</b>을 권장합니다. 아크 그리드 → <b>젬 탭</b>을 엽니다. 프리셋은 <b>평소 쓰는 것 그대로</b> 두면 됩니다.</li>
-              <li><b>화면 공유 시작</b>을 누르고 게임 창(또는 화면)을 고릅니다.</li>
+              <li><b>화면 공유 시작</b>을 누르고 <b>창</b> 목록에서 게임을 고릅니다. 게임 위에 인식 현황을 보여 주는 작은 창이 뜹니다.
+                <span class="hint">작은 창은 게임이 <b>전체 창 모드</b>나 창 모드일 때 보입니다. 게임 창을 골랐다면 작은 창이 젬 목록을 가려도 잘 읽습니다. 화면 전체를 골랐다면 가리지 않게 옮기세요.</span></li>
               <li>질서 코어 하나를 선택하고 목록을 <b>맨 위부터 끝까지</b> 스크롤한 뒤, 혼돈 코어 하나로 바꿔 한 번 더 스크롤합니다. 휠을 한 칸씩 굴리고, 아래 <b>읽은 위치</b> 막대가 채워지는지 보며 내리세요. 위아래로 여러 번 오가도 중복되지 않습니다.
                 <span class="hint">다른 코어에 장착된 젬은 게임 목록에 나오지 않지만, 불러온 캐릭터 정보로 채우므로 코어를 하나씩 바꿔 볼 필요가 없습니다.</span></li>
               <li>개수가 게임의 <b>젬 보유 수량</b>(질서·혼돈)과 맞으면 <b>공유 끝내기</b> → 노란 줄을 중심으로 틀린 값을 표에서 고치고 → <b>확인</b>을 누릅니다.</li>
@@ -146,6 +148,7 @@ try { var t = localStorage.getItem('arkgrid-helper-v1-theme'); if (t === 'light'
           <div class="seg" id="seg-g"><button data-g="영웅">영웅</button><button data-g="희귀">희귀</button><button data-g="고급">고급</button></div>
         </div>
         <div class="ctl"><label class="ctl-label" for="n-in">앞으로 깎을 젬 수</label><input class="nin" id="n-in" type="number" min="1" max="300" step="1" inputmode="numeric"></div>
+        <div class="ctl"><label class="ctl-label" for="fx-in">그중 고정형 영웅 젬</label><input class="nin" id="fx-in" type="number" min="0" max="300" step="1" inputmode="numeric" title="고정형 영웅 젬 선택 상자에서 얻는 젬. 처음 효과 2개가 역할에 맞는 효과로 정해져 나옵니다"></div>
         <div class="ctl"><label class="ctl-label" for="k-in">비울 칸 수</label><input class="nin" id="k-in" type="number" min="1" max="100" step="1" inputmode="numeric"></div>
         <div class="ctl"><label class="ctl-label" for="it-in">시뮬레이션</label>
           <select class="sel" id="it-in"><option value="100">100회 (빠름)</option><option value="200">200회</option><option value="400">400회 (정밀)</option></select>

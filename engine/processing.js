@@ -23,6 +23,8 @@ const OTHER_ITEMS = [
   [IT_RR1, 2.50, true], [IT_RR2, 0.75, true],
 ]; // [코드, 표기확률, 남은 횟수 1회일 때 미등장]
 
+export const FIXED_GRADE = '고정형 영웅';
+
 export const ITEM_NAMES = (() => {
   const n = [];
   const opt = ['의지력 효율', '포인트', '첫번째 효과', '두번째 효과'];
@@ -194,6 +196,10 @@ export function simulateGem(gemType, grade, rng, policy = getPolicy(gemType)) {
   const o = [1, 1, 1, 1];
   let e1 = (rng() * 4) | 0;
   let e2 = (rng() * 3) | 0; if (e2 >= e1) e2++;
+  if (g.fixed) { // 효과 풀 4개 중 2개는 딜러, 2개는 서폿 효과 → 그 역할의 2개로 시작
+    const { effects } = ROLES[policy.opts?.role ?? '딜러'];
+    [e1, e2] = [0, 1, 2, 3].filter((i) => effects.includes(pool[i]));
+  }
   let r = g.attempts, rr = g.rerolls, started = false;
   while (r > 0) {
     const { codes, weights } = eligibleItems(o, r === 1);

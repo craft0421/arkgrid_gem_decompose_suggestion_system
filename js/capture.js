@@ -7,6 +7,7 @@ import { stitch, GEO } from './recognize.js';
 import { GEM_TYPES, newId, mergeScan } from './model.js';
 const EFF = { 공격력: '공격력', 추가피해: '추피', 보스피해: '보피', 아군피해강화: '아피강', 아군공격강화: '아공강', 낙인력: '낙인력' };
 import { createEditor } from './editor.js';
+import { createPip, pipSupported } from './pip.js';
 
 const CAPTURE_MS = 100;
 const rowKey = (g) => `${g.type}|${g.will}|${g.points}|${g.e1}${g.l1}|${g.e2}${g.l2}|${g.equipped ? 1 : 0}`;
@@ -28,6 +29,8 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
   let edited = false;    // 인식 뒤 사용자가 표에서 고쳤는지
   let sum = null;
   let merged = {};       // 계열별 mergeScan 결과 (캐릭터를 불러온 경우)
+  let restartArmed = false; // 고친 내용이 있을 때 '한 번 더 누르세요' 상태
+  let notesHtml = [], surface = null; // 작은 창에도 보여 줄 안내, 공유한 대상(monitor | window | browser)
   let pendingKey = null; // 직전 캡처의 인식 내용 (같아야 받아들임)
 
   // ---- 인식 Worker ----
@@ -115,18 +118,49 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
     const locked = review.filter((g) => g.other && g.locked).length;
     if (locked) notes.push(`다른 프리셋 젬 ${locked}개를 잠갔습니다${stream ? '' : ' <button class="btn small" data-act="unlock">모두 풀기</button>'}`);
     els.notes.innerHTML = notes.join('<br>');
+    notesHtml = notes;
+    pip.update(pipState());
     renderCover();
     els.apply.disabled = !review.length || !!stream;
     els.empty.hidden = review.length > 0;
     els.table.closest('.rec-list').hidden = review.length === 0;
   }
+  // ---- 작은 창 (게임 위에 띄움) ----
+  const gapSegs = (s) => s.gaps.map((g) => `<i class="gap" style="left:${((g.from - 1) / s.total) * 100}%;width:${(g.missing / s.total) * 100}%" title="${g.from}~${g.to}번째 줄 못 읽음"></i>`).join('');
+  const gotOf = (s) => s.total - s.gaps.reduce((a, g) => a + g.missing, 0);
+  function pipState() {
+    const seen = lastFrame?.ok && lastFrame.rows.length;
+    return {
+      sharing: !!stream,
+      message: restartArmed ? '<span class="err">표에서 고친 내용이 사라집니다. 그래도 시작하려면 한 번 더 누르세요.</span>' : !stream ? (review.length ? '공유를 끝냈습니다. 사이트에서 <b>확인</b>을 누르세요.' : '게임 창을 골라 주세요.')
+        : surface === 'browser' ? '<span class="err">브라우저 탭을 공유 중입니다. 게임 창을 골라 다시 시작하세요.</span>'
+          : !seen ? '<span class="err">젬 목록이 안 보입니다. 아크 그리드 → 젬 탭을 여세요.</span>'
+            : surface === 'monitor' ? '화면 전체를 공유 중입니다. 이 창이 젬 목록을 가리면 읽지 못합니다.' : '목록을 천천히 내려 주세요.',
+      families: ['질서', '혼돈'].map((f) => {
+        const s = sum?.[f];
+        return { name: f, count: review.filter((g) => famOf(g) === f).length, warn: review.filter((g) => famOf(g) === f && g.check).length, total: s?.total ?? 0, got: s ? gotOf(s) : 0, segs: s?.total ? gapSegs(s) : '<i class="none"></i>' };
+      }),
+      notes: notesHtml, rows: stream && seen ? lastFrame.rows : [],
+    };
+  }
+  const pip = createPip({
+    onAction: (act) => { if (act === 'start') startShare(); else if (act === 'stop') stopShare(); else noteAction(act); },
+    onClose: () => {},
+  });
+  const PIP_KEY = 'arkgrid-helper-v1-pip';
+  els.pipLabel.hidden = !pipSupported();
+  try { els.pip.checked = localStorage.getItem(PIP_KEY) !== '0'; } catch (e) { /* 저장 불가: 기본값(켬) */ }
+  els.pip.addEventListener('change', async () => {
+    try { localStorage.setItem(PIP_KEY, els.pip.checked ? '1' : '0'); } catch (e) { /* 무시 */ }
+    if (!els.pip.checked) pip.close(); else if (stream) await pip.open(pipState());
+  });
+
   // 읽은 위치 막대: 현재 탭 계열의 목록 전체 중 읽은 곳(초록)과 빈 곳(빨강)
   function renderCover() {
     const s = sum?.[tab];
     if (!s || !s.total) { els.cover.hidden = true; return; }
     els.cover.hidden = false;
-    const segs = s.gaps.map((g) => `<i class="gap" style="left:${((g.from - 1) / s.total) * 100}%;width:${(g.missing / s.total) * 100}%" title="${g.from}~${g.to}번째 줄 못 읽음"></i>`).join('');
-    const got = s.total - s.gaps.reduce((a, g) => a + g.missing, 0);
+    const segs = gapSegs(s), got = gotOf(s);
     els.cover.innerHTML = `<div class="cover-head"><span>읽은 위치 · ${tab}</span><span class="num">${got} / ${s.total}줄${s.gaps.length ? '' : ' · 빈 곳 없음'}</span></div><div class="cover-bar">${segs}</div>`;
   }
   function renderList() {
@@ -204,23 +238,26 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
   });
 
   // ---- 화면 공유 ----
-  let restartArmed = false;
   async function startShare() {
     if (!navigator.mediaDevices?.getDisplayMedia) { setStatus('<span class="err">이 브라우저는 화면 공유를 지원하지 않습니다. PC의 크롬·엣지를 쓰거나 캡처 파일 넣기를 쓰세요.</span>'); return; }
     if (edited && !restartArmed) {
       restartArmed = true;
       setStatus('<span class="err">표에서 고친 내용은 새 인식 결과가 들어오면 사라집니다.</span> 먼저 <b>확인</b>으로 반영하거나, 그래도 시작하려면 한 번 더 누르세요.');
+      pip.update(pipState());
       return;
     }
     restartArmed = false;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
+      const asked = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
+      if (els.pip.checked) pip.open(pipState()); // 클릭 직후에만 열 수 있어 공유 대상을 고르기 전에 같이 엶
+      stream = await asked;
     } catch (err) {
-      stream = null;
+      stream = null; pip.close();
       setStatus(err.name === 'NotAllowedError' ? '화면 공유를 취소했습니다.' : `<span class="err">화면 공유 실패: ${err.message}</span>`); return;
     }
     video = document.createElement('video');
     video.srcObject = stream; video.muted = true; video.playsInline = true; await video.play();
+    surface = stream.getVideoTracks()[0].getSettings().displaySurface ?? null;
     stream.getVideoTracks()[0].addEventListener('ended', stopShare);
     els.start.hidden = true; els.stop.hidden = false;
     renderList();
@@ -242,7 +279,7 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
     const key = fr.ok ? `${fr.family}|${fr.thumb}|${fr.rows.map(rowKey).join(',')}` : null;
     if (key && key === pendingKey) { if (addFrame(fr)) rebuild(); } // 화면이 멈춘 것을 두 번 확인한 뒤에만
     pendingKey = key;
-    drawView();
+    drawView(); pip.update(pipState());
     setStatus(`공유 중 — 스크롤하며 질서·혼돈 목록을 끝까지 보여 주세요. 끝나면 <b>공유 끝내기</b>${extraStatus()}`);
   }
   function stopShare() {
@@ -291,11 +328,11 @@ export function createCapture(els, { onApply, getChar, onLock, onReload }) {
     frames = []; pendingKey = null; rejected = 0; lowRes = false; review = []; edited = false; lastFrame = null; sum = null; merged = {};
     renderList(); drawView();
   }
-  els.notes.addEventListener('click', (e) => {
-    const act = e.target.closest('button[data-act]')?.dataset.act;
+  els.notes.addEventListener('click', (e) => noteAction(e.target.closest('button[data-act]')?.dataset.act));
+  function noteAction(act) {
     if (act === 'reload') onReload();
     if (act === 'unlock') { for (const g of review) if (g.other && g.locked) { g.locked = false; onLock(g); } renderList(); }
-  });
+  }
   /** 캐릭터를 (다시) 불러온 뒤 장착 젬을 새로 맞춤. switched면 다른 캐릭터이므로 인식 결과를 비움 */
   function characterChanged(switched) {
     if (switched && frames.length) { clear(); setStatus('캐릭터를 바꿔서 인식 결과를 비웠습니다.'); return; }
